@@ -3,7 +3,7 @@ const DEMO_ADMIN_STORAGE_KEY = 'demoAdminPanelData';
 const DEFAULT_DEMO_ADMIN_DATA = {
   admin: {
     username: 'admin',
-    password: 'admin123',
+    password: '',
     arcade_id: 'DEMO-ADMIN'
   },
   employee: {
@@ -78,12 +78,6 @@ export const resolveDemoCredentials = (username, password) => {
   const data = getDemoAdminData();
 
   const accounts = [
-    {
-      username: data.admin.username,
-      password: data.admin.password,
-      role: 'admin',
-      arcadeId: data.admin.arcade_id || null
-    },
     {
       username: data.employee.username,
       password: data.employee.password,

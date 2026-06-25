@@ -4,10 +4,44 @@ import { useApp } from '../context/AppContext';
 import { getPunchHistoryRequest, getRechargeHistoryRequest } from '../lib/api';
 import { Clock, LogIn, CreditCard, Layers } from 'lucide-react';
 
+const getEntryTimestamp = (entry) =>
+  entry?.timestamp ??
+  entry?.created_at ??
+  entry?.createdAt ??
+  entry?.updated_at ??
+  entry?.updatedAt ??
+  entry?.time ??
+  entry?.date ??
+  entry?.login_at ??
+  entry?.loginAt ??
+  entry?.login_time ??
+  entry?.punched_at ??
+  entry?.punchedAt ??
+  entry?.recharged_at ??
+  entry?.rechargedAt ??
+  entry?.issue_date ??
+  entry?.issued_at ??
+  entry?.issuedAt ??
+  null;
+
+const parseEntryTimestamp = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') {
+    const normalizedValue = value < 1000000000000 ? value * 1000 : value;
+    const date = new Date(normalizedValue);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const trimmedValue = String(value).trim();
+  if (!trimmedValue) return null;
+  if (/^\d+$/.test(trimmedValue)) return parseEntryTimestamp(Number(trimmedValue));
+  const date = new Date(trimmedValue);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 const formatTimestamp = (val) => {
-  if (!val) return '-';
-  const d = new Date(val);
-  if (isNaN(d.getTime())) return String(val);
+  const d = parseEntryTimestamp(val);
+  if (!d) return val ? String(val) : '-';
 
   return d.toLocaleString('en-IN', {
     day: '2-digit',
@@ -15,9 +49,17 @@ const formatTimestamp = (val) => {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
     hour12: true
   });
 };
+
+const sortNewestFirst = (entries) =>
+  [...entries].sort((a, b) => {
+    const aTime = parseEntryTimestamp(getEntryTimestamp(a))?.getTime() ?? 0;
+    const bTime = parseEntryTimestamp(getEntryTimestamp(b))?.getTime() ?? 0;
+    return bTime - aTime;
+  });
 
 const ManagerLogs = () => {
   const { logs, user, fetchAnalyticsLogs } = useApp();
@@ -35,7 +77,7 @@ const ManagerLogs = () => {
   const [timeFilter, setTimeFilter] = useState('ALL');
   const [limitFilter, setLimitFilter] = useState(100);
 
-  const getEntryTime = (entry) => entry.timestamp || entry.time || entry.date || entry.created_at || entry.issue_date || '-';
+  const getEntryTime = (entry) => getEntryTimestamp(entry) || '-';
   const getMachineValue = (entry) => entry.machine_id || entry.machineId || entry.machine_name || entry.machineName || '-';
   const getRechargeAmountValue = (entry) => entry.amount || entry.recharge_amount || entry.paid_amount || 0;
   const getTokensIssuedValue = (entry) => entry.tokens_issued || entry.token_balance || entry.credited_tokens || entry.final_balance || entry.balance_added || '-';
@@ -68,8 +110,8 @@ const ManagerLogs = () => {
   const isWithinRange = (value) => {
     if (timeFilter === 'ALL') return true;
     if (!value) return true;
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return true;
+    const parsed = parseEntryTimestamp(value);
+    if (!parsed) return true;
     const now = new Date();
     const diffMs = now.getTime() - parsed.getTime();
 
@@ -81,7 +123,7 @@ const ManagerLogs = () => {
     return true;
   };
 
-  const filteredLogs = logs.filter((log) => {
+  const filteredLogs = sortNewestFirst(logs.filter((log) => {
     const normalizedArcade = arcadeIdFilter.trim().toLowerCase();
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
     const normalizedMessage = String(log.message || '').toLowerCase();
@@ -119,10 +161,10 @@ const ManagerLogs = () => {
         normalizedMessage.includes('staff recharge')
       ));
 
-    return matchesArcade && matchesCardId && matchesView && isWithinRange(log.timestamp);
-  });
+    return matchesArcade && matchesCardId && matchesView && isWithinRange(getEntryTime(log));
+  }));
 
-  const filteredPunchEntries = punchEntries.filter((entry) => {
+  const filteredPunchEntries = sortNewestFirst(punchEntries.filter((entry) => {
     const normalizedArcade = arcadeIdFilter.trim().toLowerCase();
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
     const matchesArcade = !normalizedArcade || String(entry.arcade_id || entry.arcadeId || '').toLowerCase().includes(normalizedArcade);
@@ -135,9 +177,9 @@ const ManagerLogs = () => {
       entry.machineName
     ].some((value) => String(value || '').toLowerCase().includes(normalizedCardId));
     return matchesArcade && matchesCardId && isWithinRange(getEntryTime(entry));
-  });
+  }));
 
-  const filteredRechargeEntries = rechargeEntries.filter((entry) => {
+  const filteredRechargeEntries = sortNewestFirst(rechargeEntries.filter((entry) => {
     const normalizedArcade = arcadeIdFilter.trim().toLowerCase();
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
     const matchesArcade = !normalizedArcade || String(entry.arcade_id || entry.arcadeId || '').toLowerCase().includes(normalizedArcade);
@@ -150,7 +192,7 @@ const ManagerLogs = () => {
       entry.machineName
     ].some((value) => String(value || '').toLowerCase().includes(normalizedCardId));
     return matchesArcade && matchesCardId && isWithinRange(getEntryTime(entry));
-  });
+  }));
 
   useEffect(() => {
     const loadPunchHistory = async () => {
@@ -316,7 +358,7 @@ const ManagerLogs = () => {
                   filteredLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap text-base font-mono text-gray-600">
-                        {formatTimestamp(log.timestamp || log.time || log.date || log.created_at)}
+                        {formatTimestamp(getEntryTime(log))}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-base font-medium text-indigo-600">
                         {log.operator || 'System'}

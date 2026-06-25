@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Save, AlertTriangle, Plus, Trash2, Database, UserPlus, Search, UserCheck, Key, Layers } from 'lucide-react';
 import {
@@ -6,34 +6,33 @@ import {
   createManagerRequest,
   deleteManagerRequest,
   getManagerDetailsRequest,
+  setDiscountRequest,
+  setSecretQuestionRequest,
   updateAdminPasswordRequest,
   updateAdminUsernameRequest,
   updateArcadeRequest,
   updateManagerRequest,
+  verifySecretQuestionRequest,
+  viewDiscountRequest,
   viewArcadesRequest
 } from '../lib/api';
 import { getDemoAdminData, saveDemoAdminData } from '../lib/demoAdmin';
 
 const Settings = () => {
-  const { settings, updateSettings, user, getExportData, clearDatabase, updateDemoSession } = useApp();
-  // formData is a local editable copy of the persisted settings object.
-  // This lets the user make multiple changes and save them together.
-  const [formData, setFormData] = useState(settings);
-  const [isDirty, setIsDirty] = useState(false);
-
-  // Sync local form state if global settings are updated elsewhere
-  React.useEffect(() => {
-    setFormData(settings);
-  }, [settings]);
+  const { user, getExportData, updateDemoSession } = useApp();
 
   const [arcadeCreateForm, setArcadeCreateForm] = useState({ name: '', location: '' });
   const [managerCreateForm, setManagerCreateForm] = useState({ username: '', password: '', arcade_id: '', phone_number: '' });
   const [managerDetailsForm, setManagerDetailsForm] = useState({ username: '', id: '' });
-  const [passwordForm, setPasswordForm] = useState({ username: '', new_password: '' });
+  const [passwordForm, setPasswordForm] = useState({ old_password: '', new_password: '' });
   const [usernameForm, setUsernameForm] = useState({ username: '', new_username: '' });
   const [arcadeUpdateForm, setArcadeUpdateForm] = useState({ arcade_id: '', name: '', location: '' });
   const [managerDeleteForm, setManagerDeleteForm] = useState({ username: '' });
   const [managerUpdateForm, setManagerUpdateForm] = useState({ manager_id: '', username: '', phone_number: '' });
+  const [discountForm, setDiscountForm] = useState({ arcade_id: '', discount_percentage: '' });
+  const [discountViewForm, setDiscountViewForm] = useState({ arcade_id: '' });
+  const [secretQuestionForm, setSecretQuestionForm] = useState({ secret_question: '', secret_answer: '' });
+  const [secretRecoveryForm, setSecretRecoveryForm] = useState({ username: '', secret_answer: '', new_password: '' });
   const [adminApiError, setAdminApiError] = useState('');
   const [adminApiResult, setAdminApiResult] = useState(null);
   const [actionErrors, setActionErrors] = useState({});
@@ -331,58 +330,27 @@ const Settings = () => {
   };
 
   const updateDemoPasswordAction = async () => {
-    const targetUsername = trimValue(passwordForm.username);
+    const oldPassword = trimValue(passwordForm.old_password);
     const newPassword = trimValue(passwordForm.new_password);
 
-    if (!targetUsername || !newPassword) {
-      throw new Error('Username and new password are required');
+    if (!oldPassword || !newPassword) {
+      throw new Error('Old password and new password are required');
     }
 
     const data = getDemoAdminData();
-    let updatedRecord = null;
-    let nextData = { ...data };
-
-    if (normalizeKey(data.admin.username) === normalizeKey(targetUsername)) {
-      updatedRecord = {
-        ...data.admin,
-        password: newPassword
-      };
-      nextData = {
-        ...nextData,
-        admin: updatedRecord
-      };
-    } else if (normalizeKey(data.employee.username) === normalizeKey(targetUsername)) {
-      updatedRecord = {
-        ...data.employee,
-        password: newPassword
-      };
-      nextData = {
-        ...nextData,
-        employee: updatedRecord
-      };
-    } else {
-      const managerIndex = data.managers.findIndex(
-        (manager) => normalizeKey(manager.username) === normalizeKey(targetUsername)
-      );
-
-      if (managerIndex === -1) {
-        throw new Error('Username not found');
-      }
-
-      updatedRecord = {
-        ...data.managers[managerIndex],
-        password: newPassword
-      };
-
-      const nextManagers = [...data.managers];
-      nextManagers[managerIndex] = updatedRecord;
-      nextData = {
-        ...nextData,
-        managers: nextManagers
-      };
+    if (data.admin.password !== oldPassword) {
+      throw new Error('Old password is incorrect');
     }
 
-    saveDemoAdminData(nextData);
+    const updatedRecord = {
+      ...data.admin,
+      password: newPassword
+    };
+
+    saveDemoAdminData({
+      ...data,
+      admin: updatedRecord
+    });
 
     return {
       message: 'Password updated successfully',
@@ -393,66 +361,165 @@ const Settings = () => {
     };
   };
 
-  const handleChange = (field, value) => {
-    // Generic field writer for top-level settings values.
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    setIsDirty(true);
-  };
+  const buildPasswordUpdatePayload = () => {
+    const oldPassword = trimValue(passwordForm.old_password);
+    const newPassword = trimValue(passwordForm.new_password);
 
-  const handleRuleChange = (id, field, value) => {
-    // Update exactly one bonus rule inside the editable local form state.
-    const newRules = formData.bonusRules.map((rule) =>
-      rule.id === id ? { ...rule, [field]: value } : rule
-    );
-    handleChange('bonusRules', newRules);
-  };
+    if (!oldPassword || !newPassword) {
+      throw new Error('Old password and new password are required');
+    }
 
-  // normalizeRulesForSave delays strict cleanup until save time.
-  // This is important for a good typing experience in number inputs,
-  // especially for range-end fields where the user may type multiple digits.
-  const normalizeRulesForSave = (rules) =>
-    rules.map((rule) => {
-      const minAmount = Math.max(0, parseInt(rule.minAmount, 10) || 0);
-      const rawMax = rule.maxAmount;
-      const maxAmount =
-        rawMax === '' || rawMax == null
-          ? ''
-          : Math.max(minAmount, parseInt(rawMax, 10) || minAmount);
-
-      return {
-        ...rule,
-        minAmount,
-        maxAmount,
-        bonusValue: parseInt(rule.bonusValue, 10) || 0
-      };
-    });
-
-  const addRule = () => {
-    // New bonus rules start from the currently configured minimum issue amount by default.
-    const newRule = {
-      id: Date.now(),
-      minAmount: formData.minIssueAmount || 0,
-      maxAmount: '',
-      bonusType: 'FIXED',
-      bonusValue: 0
+    return {
+      old_password: oldPassword,
+      new_password: newPassword
     };
-    handleChange('bonusRules', [...formData.bonusRules, newRule]);
   };
 
-  const deleteRule = (id) => {
-    handleChange('bonusRules', formData.bonusRules.filter((rule) => rule.id !== id));
+  const buildManagerUpdatePayload = () => {
+    const managerId = trimValue(managerUpdateForm.manager_id);
+    const username = trimValue(managerUpdateForm.username);
+    const phoneNumber = trimValue(managerUpdateForm.phone_number);
+
+    if (!managerId) {
+      throw new Error('Manager ID is required');
+    }
+
+    if (!username && !phoneNumber) {
+      throw new Error('Enter username or phone number');
+    }
+
+    return {
+      manager_id: managerId,
+      username: username || undefined,
+      phone_number: phoneNumber || undefined
+    };
   };
 
-  const handleSave = () => {
-    // Settings are normalized before persistence so the data layer receives
-    // a clean, policy-compliant shape every time.
-    updateSettings({
-      ...formData,
-      minIssueAmount: Math.max(0, parseInt(formData.minIssueAmount, 10) || 0),
-      bonusRules: normalizeRulesForSave(formData.bonusRules)
+  const buildDiscountPayload = () => {
+    const arcadeId = trimValue(discountForm.arcade_id);
+    const discountPercentage = trimValue(discountForm.discount_percentage);
+
+    if (!arcadeId || discountPercentage === '') {
+      throw new Error('Arcade ID and discount percentage are required');
+    }
+
+    return {
+      arcade_id: arcadeId,
+      discount_percentage: discountPercentage
+    };
+  };
+
+  const buildSecretQuestionPayload = () => {
+    const secretQuestion = trimValue(secretQuestionForm.secret_question);
+    const secretAnswer = trimValue(secretQuestionForm.secret_answer);
+
+    if (!secretQuestion || !secretAnswer) {
+      throw new Error('Secret question and secret answer are required');
+    }
+
+    return {
+      secret_question: secretQuestion,
+      secret_answer: secretAnswer
+    };
+  };
+
+  const buildSecretRecoveryPayload = () => {
+    const username = trimValue(secretRecoveryForm.username);
+    const secretAnswer = trimValue(secretRecoveryForm.secret_answer);
+    const newPassword = trimValue(secretRecoveryForm.new_password);
+
+    if (!username || !secretAnswer || !newPassword) {
+      throw new Error('Username, secret answer, and new password are required');
+    }
+
+    return {
+      username,
+      secret_answer: secretAnswer,
+      new_password: newPassword
+    };
+  };
+
+  const deleteDemoManagerAction = async () => {
+    const username = trimValue(managerDeleteForm.username);
+
+    if (!username) {
+      throw new Error('Username is required');
+    }
+
+    const data = getDemoAdminData();
+    const nextManagers = data.managers.filter((manager) => normalizeKey(manager.username) !== normalizeKey(username));
+
+    if (nextManagers.length === data.managers.length) {
+      throw new Error('Manager not found');
+    }
+
+    saveDemoAdminData({
+      ...data,
+      managers: nextManagers
     });
-    setIsDirty(false);
+
+    return {
+      message: 'Manager deleted successfully',
+      username
+    };
   };
+
+  const updateDemoManagerAction = async () => {
+    const payload = buildManagerUpdatePayload();
+    const data = getDemoAdminData();
+    const managerIndex = data.managers.findIndex((manager) => String(manager.manager_id) === String(payload.manager_id));
+
+    if (managerIndex === -1) {
+      throw new Error('Manager not found');
+    }
+
+    const updatedManager = {
+      ...data.managers[managerIndex],
+      ...(payload.username ? { username: payload.username } : {}),
+      ...(payload.phone_number ? { phone_number: payload.phone_number } : {})
+    };
+
+    const nextManagers = [...data.managers];
+    nextManagers[managerIndex] = updatedManager;
+
+    saveDemoAdminData({
+      ...data,
+      managers: nextManagers
+    });
+
+    return {
+      message: 'Manager updated successfully',
+      manager: updatedManager
+    };
+  };
+
+  const setDemoDiscountAction = async () => ({
+    message: 'Discount set successfully',
+    ...buildDiscountPayload()
+  });
+
+  const viewDemoDiscountAction = async () => {
+    const arcadeId = trimValue(discountViewForm.arcade_id);
+
+    if (!arcadeId) {
+      throw new Error('Arcade ID is required');
+    }
+
+    return {
+      arcade_id: arcadeId,
+      discount_percentage: 0
+    };
+  };
+
+  const setDemoSecretQuestionAction = async () => ({
+    message: 'Secret question set successfully',
+    secret_question: buildSecretQuestionPayload().secret_question
+  });
+
+  const verifyDemoSecretQuestionAction = async () => ({
+    message: 'Password recovery request accepted',
+    username: buildSecretRecoveryPayload().username
+  });
 
   const token = user?.token;
   const runAdminAction = async ({ request, demoRequest, fallbackMessage, successMessage, resetForm, errorKey, onSuccess }) => {
@@ -461,6 +528,9 @@ const Settings = () => {
         setActionErrors((prev) => ({ ...prev, [errorKey]: '' }));
       } else {
         setAdminApiError('');
+      }
+      if (!isDemoAdmin && !token) {
+        throw new Error('Your login session expired or is invalid. Please log out and sign in again.');
       }
       const action = isDemoAdmin && demoRequest ? demoRequest : request;
       const result = await action();
@@ -484,165 +554,14 @@ const Settings = () => {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-gray-800">System Configuration</h2>
-          <p className="text-gray-500">Manage new card issue rules and promotional bonuses.</p>
-        </div>
-        <button
-          onClick={handleSave}
-          disabled={!isDirty}
-          className={`flex items-center space-x-2 rounded-lg px-6 py-2 font-bold transition-colors ${
-            isDirty
-              ? 'bg-indigo-600 text-white shadow-md hover:bg-indigo-700'
-              : 'cursor-not-allowed bg-gray-200 text-gray-400'
-          }`}
-        >
-          <Save size={20} />
-          <span>Save Changes</span>
-        </button>
-      </div>
-
-      {/* General system constraints that affect card issue behavior globally. */}
-      <div className="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
-        <h3 className="mb-4 flex items-center text-lg font-bold text-gray-800">
-          <span className="mr-3 h-6 w-1 rounded-full bg-blue-500"></span>
-          General Constraints
-        </h3>
-        <div className="grid grid-cols-1 gap-6">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Minimum New Card Amount (Rs.)
-            </label>
-            <p className="mb-2 text-xs text-gray-500">
-              Admin can choose the minimum amount required while issuing a new card.
-            </p>
-            <input
-              type="number"
-              min="0"
-              value={formData.minIssueAmount}
-              onChange={(e) => handleChange('minIssueAmount', e.target.value)}
-              className="w-full rounded-lg border border-gray-300 p-3 font-mono text-lg outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 
-        Bonus Rules:
-        Admin defines recharge / issue bonus slabs by amount range.
-        These rules are consumed by the shared pricing helper used across the app.
-      */}
-      <div className="rounded-xl border border-gray-100 bg-white p-6 shadow-sm">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h3 className="flex items-center text-lg font-bold text-gray-800">
-              <span className="mr-3 h-6 w-1 rounded-full bg-green-500"></span>
-              Promotional Bonus Rules
-            </h3>
-            <p className="mt-1 text-sm text-gray-500">
-              Admin can set bonus slabs by amount range using any custom start and end values.
-            </p>
-          </div>
-          <button
-            onClick={addRule}
-            className="flex items-center space-x-1 rounded-lg bg-green-50 px-3 py-1.5 text-sm font-medium text-green-700 hover:bg-green-100"
-          >
-            <Plus size={16} />
-            <span>Add Rule</span>
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {formData.bonusRules.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 py-8 text-center">
-              <p className="text-gray-500">No active promotion rules.</p>
-              <p className="text-sm text-gray-400">
-                Cards will be issued and recharged with balance exactly equal to paid amount.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="border-b border-gray-100 bg-gray-50">
-                  <tr>
-                    <th className="px-4 py-3 text-xs font-semibold uppercase text-gray-500">Range Start</th>
-                    <th className="px-4 py-3 text-xs font-semibold uppercase text-gray-500">Range End</th>
-                    <th className="px-4 py-3 text-xs font-semibold uppercase text-gray-500">Bonus Logic</th>
-                    <th className="px-4 py-3 text-xs font-semibold uppercase text-gray-500">Value</th>
-                    <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {formData.bonusRules.map((rule) => (
-                    <tr key={rule.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-3">
-                        <input
-                          type="number"
-                          min="0"
-                          value={rule.minAmount}
-                          onChange={(e) => handleRuleChange(rule.id, 'minAmount', e.target.value)}
-                          className="w-32 rounded border border-gray-300 p-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <input
-                          type="number"
-                          min="0"
-                          value={rule.maxAmount ?? ''}
-                          onChange={(e) => handleRuleChange(rule.id, 'maxAmount', e.target.value)}
-                          className="w-32 rounded border border-gray-300 p-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                          placeholder="No limit"
-                        />
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          value={rule.bonusType}
-                          onChange={(e) => handleRuleChange(rule.id, 'bonusType', e.target.value)}
-                          className="rounded border border-gray-300 bg-white p-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                        >
-                          <option value="FIXED">Fixed Bonus Amount</option>
-                          <option value="PERCENTAGE">Percentage (%)</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center space-x-2">
-                          <input
-                            type="number"
-                            value={rule.bonusValue}
-                            onChange={(e) => handleRuleChange(rule.id, 'bonusValue', parseInt(e.target.value, 10) || 0)}
-                            className="w-24 rounded border border-gray-300 p-2 outline-none focus:ring-2 focus:ring-indigo-500"
-                          />
-                          <span className="text-sm text-gray-500">
-                            {rule.bonusType === 'FIXED' ? 'Tokens' : '%'}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => deleteRule(rule.id)}
-                          className="rounded p-2 text-red-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="mt-4 rounded-lg bg-blue-50 p-4 text-sm text-blue-800">
-            <strong>How it works:</strong> The system checks which configured amount range matches the paid amount,
-            then applies that bonus automatically during recharge and new card issue.
-            <ul className="ml-5 mt-1 list-disc space-y-1 text-blue-700">
-              <li>Example: Rs.500 to Rs.1499, Fixed Bonus 100: Pay 1200 gives 1300 tokens.</li>
-              <li>Example: Rs.2000 to Rs.4999, 20% Bonus: Pay 2000 gives 2400 tokens.</li>
-              <li>Leave Range End blank if the rule should continue without an upper cap.</li>
-            </ul>
-          </div>
-        </div>
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-8 text-white shadow-xl">
+        <span className="inline-flex rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-blue-100">
+          Admin Control Center
+        </span>
+        <h2 className="mt-4 text-3xl font-black tracking-tight">Separated admin tools</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+          Admin credentials, arcade setup, and manager maintenance are split into their own sections so each action is easier to find and safer to use.
+        </p>
       </div>
 
       {/* Utility actions for exporting data. */}
@@ -672,19 +591,69 @@ const Settings = () => {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm space-y-8">
+      <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm space-y-10">
         <div className="border-b border-slate-100 pb-4">
            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 mb-2">
              <UserCheck size={12} className="mr-1" /> ADMIN PANEL TOOLS
            </span>
-          <h3 className="text-xl font-bold text-slate-900">Admin Backend Actions</h3>
-          <p className="mt-1 text-sm text-slate-500">Backend-doc actions are grouped by task so another admin or manager can quickly find what they need: arcade setup, manager account maintenance, and machine lookup.</p>
+          <h3 className="text-xl font-bold text-slate-900">Backend Admin Actions</h3>
+          <p className="mt-1 text-sm text-slate-500">Each group has a single responsibility: admin account security, arcade records, or manager accounts.</p>
         </div>
 
         {adminApiError && <p className="text-sm text-red-500 font-medium p-3 bg-red-50 rounded-lg border border-red-100">{adminApiError}</p>}
 
+        <div className="rounded-3xl border border-rose-100 bg-gradient-to-br from-rose-50 to-white p-6">
+          <div className="mb-5">
+            <h4 className="text-lg font-bold text-slate-900">Admin Credentials</h4>
+            <p className="text-sm text-slate-500">Admin-only account changes stay separate from manager maintenance.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="bg-white rounded-2xl border border-rose-100 p-6 shadow-sm space-y-6 flex flex-col lg:col-span-1">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-rose-50 rounded-xl text-rose-600">
+                  <Key size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Admin Password Reset</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Changes the logged-in admin password using old_password and new_password.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Current Admin Password</label>
+                  <input type="password" value={passwordForm.old_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, old_password: e.target.value }))} className="w-full rounded-xl border border-rose-100 bg-white p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="old_password" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">New Admin Password</label>
+                  <input type="password" value={passwordForm.new_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full rounded-xl border border-rose-100 bg-white p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="new_password" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => updateAdminPasswordRequest(token, buildPasswordUpdatePayload()),
+                  demoRequest: updateDemoPasswordAction,
+                  fallbackMessage: 'Unable to update admin password',
+                  successMessage: 'Admin password updated successfully',
+                  resetForm: () => setPasswordForm({ old_password: '', new_password: '' }),
+                  errorKey: 'passwordUpdate'
+                })}
+                className="w-full rounded-xl bg-rose-500 py-3 text-white font-bold text-sm shadow-lg shadow-rose-500/20 hover:bg-rose-600 transition-all active:scale-[0.98]"
+              >
+                Reset Admin Password
+              </button>
+              {actionErrors.passwordUpdate && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.passwordUpdate}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* Arcade Controls Section */}
-        <div className="space-y-4">
+        <div className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-white p-6 space-y-4">
           <h4 className="text-lg font-bold text-slate-800">Arcade Controls</h4>
           <p className="text-sm text-slate-500">Create, review, and update arcade records from one place.</p>
           
@@ -877,7 +846,7 @@ const Settings = () => {
           </div>
         </div>
 
-        <div className="pt-8 border-t border-slate-100">
+        <div className="rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-white p-6">
           <h4 className="text-lg font-bold text-slate-800 mb-4">Manager Account Tools</h4>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-4">
             {/* Create Manager Card */}
@@ -995,39 +964,257 @@ const Settings = () => {
               </button>
             </div>
 
-            {/* Update Password Card */}
+            {/* Delete Manager Card */}
             <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
               <div className="flex items-center gap-4">
-                <div className="p-3 bg-rose-50 rounded-xl text-rose-600">
-                  <Key size={24} />
+                <div className="p-3 bg-red-50 rounded-xl text-red-600">
+                  <Trash2 size={24} />
                 </div>
                 <div>
-                  <h4 className="font-bold text-slate-900">Update Password</h4>
-                  <p className="text-[10px] text-slate-500 leading-tight">Reset a manager or admin password using the exact query fields from the docs.</p>
+                  <h4 className="font-bold text-slate-900">Delete Manager</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Delete/remove a manager using the username query value from the backend docs.</p>
                 </div>
               </div>
               <div className="space-y-3 flex-grow">
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Username</label>
-                  <input type="text" value={passwordForm.username} onChange={(e) => setPasswordForm((prev) => ({ ...prev, username: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="Enter username" />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">New Password</label>
-                  <input type="password" value={passwordForm.new_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="Enter new password" />
+                  <input type="text" value={managerDeleteForm.username} onChange={(e) => setManagerDeleteForm((prev) => ({ ...prev, username: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-red-500/20" placeholder="username" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
                 </div>
               </div>
               <button
                 onClick={() => runAdminAction({
-                  request: () => updateAdminPasswordRequest(token, passwordForm),
-                  demoRequest: updateDemoPasswordAction,
-                  fallbackMessage: 'Unable to update password',
-                  successMessage: 'Password updated successfully',
-                  resetForm: () => setPasswordForm({ username: '', new_password: '' })
+                  request: () => deleteManagerRequest(token, managerDeleteForm),
+                  demoRequest: deleteDemoManagerAction,
+                  fallbackMessage: 'Unable to delete manager',
+                  successMessage: 'Manager deleted successfully',
+                  resetForm: () => setManagerDeleteForm({ username: '' }),
+                  errorKey: 'managerDelete'
                 })}
-                className="w-full rounded-xl bg-rose-500 py-3 text-white font-bold text-sm shadow-lg shadow-rose-500/20 hover:bg-rose-600 transition-all active:scale-[0.98]"
+                className="w-full rounded-xl bg-red-500 py-3 text-white font-bold text-sm shadow-lg shadow-red-500/20 hover:bg-red-600 transition-all active:scale-[0.98]"
               >
-                Update Password
+                Delete Manager
               </button>
+              {actionErrors.managerDelete && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.managerDelete}
+                </p>
+              )}
+            </div>
+
+            {/* Update Manager Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-orange-50 rounded-xl text-orange-600">
+                  <Save size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Update Manager</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Update manager details with manager_id path and optional username or phone_number query values.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Manager ID</label>
+                  <input type="number" value={managerUpdateForm.manager_id} onChange={(e) => setManagerUpdateForm((prev) => ({ ...prev, manager_id: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-orange-500/20" placeholder="manager_id" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required path value</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Username</label>
+                  <input type="text" value={managerUpdateForm.username} onChange={(e) => setManagerUpdateForm((prev) => ({ ...prev, username: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-orange-500/20" placeholder="username" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Phone Number</label>
+                  <input type="text" value={managerUpdateForm.phone_number} onChange={(e) => setManagerUpdateForm((prev) => ({ ...prev, phone_number: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-orange-500/20" placeholder="phone_number" />
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => updateManagerRequest(token, buildManagerUpdatePayload()),
+                  demoRequest: updateDemoManagerAction,
+                  fallbackMessage: 'Unable to update manager',
+                  successMessage: 'Manager updated successfully',
+                  resetForm: () => setManagerUpdateForm({ manager_id: '', username: '', phone_number: '' }),
+                  errorKey: 'managerUpdate'
+                })}
+                className="w-full rounded-xl bg-orange-500 py-3 text-white font-bold text-sm shadow-lg shadow-orange-500/20 hover:bg-orange-600 transition-all active:scale-[0.98]"
+              >
+                Update Manager
+              </button>
+              {actionErrors.managerUpdate && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.managerUpdate}
+                </p>
+              )}
+            </div>
+
+            {/* Set Discount Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600">
+                  <Layers size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Set Discount</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Set discount percentage for an arcade using arcade_id path and discount_percentage query.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Arcade ID</label>
+                  <input type="text" value={discountForm.arcade_id} onChange={(e) => setDiscountForm((prev) => ({ ...prev, arcade_id: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="arcade_id" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required path value</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Discount Percentage</label>
+                  <input type="number" min="0" max="100" value={discountForm.discount_percentage} onChange={(e) => setDiscountForm((prev) => ({ ...prev, discount_percentage: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-emerald-500/20" placeholder="discount_percentage" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => setDiscountRequest(token, buildDiscountPayload()),
+                  demoRequest: setDemoDiscountAction,
+                  fallbackMessage: 'Unable to set discount',
+                  successMessage: 'Discount set successfully',
+                  resetForm: () => setDiscountForm({ arcade_id: '', discount_percentage: '' }),
+                  errorKey: 'discountSet'
+                })}
+                className="w-full rounded-xl bg-emerald-500 py-3 text-white font-bold text-sm shadow-lg shadow-emerald-500/20 hover:bg-emerald-600 transition-all active:scale-[0.98]"
+              >
+                Set Discount
+              </button>
+              {actionErrors.discountSet && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.discountSet}
+                </p>
+              )}
+            </div>
+
+            {/* View Discount Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-sky-50 rounded-xl text-sky-600">
+                  <Search size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">View Discount</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">View discount percentage for an arcade using arcade_id path value.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Arcade ID</label>
+                  <input type="text" value={discountViewForm.arcade_id} onChange={(e) => setDiscountViewForm((prev) => ({ ...prev, arcade_id: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-sky-500/20" placeholder="arcade_id" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required path value</p>
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => viewDiscountRequest(token, discountViewForm.arcade_id),
+                  demoRequest: viewDemoDiscountAction,
+                  fallbackMessage: 'Unable to view discount',
+                  successMessage: 'Discount loaded successfully',
+                  errorKey: 'discountView'
+                })}
+                className="w-full rounded-xl bg-sky-500 py-3 text-white font-bold text-sm shadow-lg shadow-sky-500/20 hover:bg-sky-600 transition-all active:scale-[0.98]"
+              >
+                View Discount
+              </button>
+              {actionErrors.discountView && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.discountView}
+                </p>
+              )}
+            </div>
+
+            {/* Set Secret Question Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-teal-50 rounded-xl text-teal-600">
+                  <Key size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Set Secret Question</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Set secret question and answer for password recovery using query values.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Secret Question</label>
+                  <input type="text" value={secretQuestionForm.secret_question} onChange={(e) => setSecretQuestionForm((prev) => ({ ...prev, secret_question: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-teal-500/20" placeholder="secret_question" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Secret Answer</label>
+                  <input type="text" value={secretQuestionForm.secret_answer} onChange={(e) => setSecretQuestionForm((prev) => ({ ...prev, secret_answer: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-teal-500/20" placeholder="secret_answer" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => setSecretQuestionRequest(token, buildSecretQuestionPayload()),
+                  demoRequest: setDemoSecretQuestionAction,
+                  fallbackMessage: 'Unable to set secret question',
+                  successMessage: 'Secret question set successfully',
+                  resetForm: () => setSecretQuestionForm({ secret_question: '', secret_answer: '' }),
+                  errorKey: 'secretQuestionSet'
+                })}
+                className="w-full rounded-xl bg-teal-500 py-3 text-white font-bold text-sm shadow-lg shadow-teal-500/20 hover:bg-teal-600 transition-all active:scale-[0.98]"
+              >
+                Set Secret Question
+              </button>
+              {actionErrors.secretQuestionSet && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.secretQuestionSet}
+                </p>
+              )}
+            </div>
+
+            {/* Forgot Password Card */}
+            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-lime-50 rounded-xl text-lime-600">
+                  <UserCheck size={24} />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Forgot Password</h4>
+                  <p className="text-[10px] text-slate-500 leading-tight">Recover password with username, secret_answer, and new_password query values.</p>
+                </div>
+              </div>
+              <div className="space-y-3 flex-grow">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Username</label>
+                  <input type="text" value={secretRecoveryForm.username} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, username: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="username" />
+                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Secret Answer</label>
+                  <input type="text" value={secretRecoveryForm.secret_answer} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, secret_answer: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="secret_answer" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">New Password</label>
+                  <input type="password" value={secretRecoveryForm.new_password} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="new_password" />
+                </div>
+              </div>
+              <button
+                onClick={() => runAdminAction({
+                  request: () => verifySecretQuestionRequest(buildSecretRecoveryPayload()),
+                  demoRequest: verifyDemoSecretQuestionAction,
+                  fallbackMessage: 'Unable to verify secret question',
+                  successMessage: 'Password recovery verified successfully',
+                  resetForm: () => setSecretRecoveryForm({ username: '', secret_answer: '', new_password: '' }),
+                  errorKey: 'secretQuestionVerify'
+                })}
+                className="w-full rounded-xl bg-lime-600 py-3 text-white font-bold text-sm shadow-lg shadow-lime-600/20 hover:bg-lime-700 transition-all active:scale-[0.98]"
+              >
+                Forgot Password
+              </button>
+              {actionErrors.secretQuestionVerify && (
+                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
+                  {actionErrors.secretQuestionVerify}
+                </p>
+              )}
             </div>
           </div>
         </div>

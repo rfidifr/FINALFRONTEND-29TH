@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   API_BASE_URL,
   createMachineRequest,
@@ -202,7 +202,54 @@ const normalizeMachineFromApi = (machine, currentMachine = null) => enrichMachin
   revenueYear: currentMachine?.revenueYear || 0
 });
 
+const getBackendTimestamp = (entry) =>
+  entry?.timestamp ??
+  entry?.created_at ??
+  entry?.createdAt ??
+  entry?.updated_at ??
+  entry?.updatedAt ??
+  entry?.time ??
+  entry?.date ??
+  entry?.login_at ??
+  entry?.loginAt ??
+  entry?.login_time ??
+  entry?.punched_at ??
+  entry?.punchedAt ??
+  entry?.recharged_at ??
+  entry?.rechargedAt ??
+  entry?.issue_date ??
+  entry?.issued_at ??
+  entry?.issuedAt ??
+  null;
+
+const parseBackendTimestamp = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') {
+    const normalizedValue = value < 1000000000000 ? value * 1000 : value;
+    const date = new Date(normalizedValue);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const trimmedValue = String(value).trim();
+  if (!trimmedValue) return null;
+  if (/^\d+$/.test(trimmedValue)) return parseBackendTimestamp(Number(trimmedValue));
+  const date = new Date(trimmedValue);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const formatBackendTime = (value) => {
+  const parsed = parseBackendTimestamp(value);
+  if (!parsed) return value ? String(value) : '-';
+  return parsed.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
+};
+
 const normalizeRemoteLog = (entry) => {
+  const backendTimestamp = getBackendTimestamp(entry);
   const normalizedStatus = String(entry?.status || entry?.level || entry?.type || '').toUpperCase();
   const type = ['ERROR', 'WARNING', 'SUCCESS', 'INFO'].includes(normalizedStatus)
     ? normalizedStatus
@@ -221,11 +268,11 @@ const normalizeRemoteLog = (entry) => {
 
   return {
     ...entry,
-    id: `remote-${entry.id ?? `${entry.timestamp || Date.now()}`}`,
+    id: `remote-${entry.id ?? `${backendTimestamp || Date.now()}`}`,
     type,
     message,
-    time: new Date(entry.timestamp || entry.time || Date.now()).toLocaleTimeString(),
-    timestamp: entry.timestamp || entry.time || new Date().toISOString(),
+    time: formatBackendTime(backendTimestamp),
+    timestamp: backendTimestamp || new Date().toISOString(),
     source: entry?.source || entry?.category || entry?.module || 'Backend Analytics',
     operator: entry?.username || entry?.operator || entry?.user_name || entry?.user || 'System',
     card_id: entry?.card_id || entry?.cardId || '',
@@ -279,7 +326,16 @@ export const AppProvider = ({ children }) => {
   const [isBackendLoading, setIsBackendLoading] = useState(false);
   const [user, setUser] = useState(() => {
     const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
+    if (!savedUser) return null;
+
+    const parsedUser = JSON.parse(savedUser);
+    if (parsedUser?.role === 'admin' && parsedUser?.isDemo) {
+      localStorage.removeItem('user');
+      localStorage.removeItem('demoAdminPanelData');
+      return null;
+    }
+
+    return parsedUser;
   });
 
   const token = user?.token || null;
@@ -516,7 +572,7 @@ export const AppProvider = ({ children }) => {
   }, [settings?.expiryEnabled, settings?.expiryDate, inventory]);
 
   const login = async (username, password, preferredRole = 'employee') => {
-    const demoProfile = resolveDemoCredentials(username, password);
+    const demoProfile = preferredRole === 'admin' ? null : resolveDemoCredentials(username, password);
 
     try {
       const response = await loginRequest(username, password);
@@ -533,10 +589,13 @@ export const AppProvider = ({ children }) => {
           isDemo: false
         };
 
-        setUser(nextUser);
-        localStorage.setItem('user', JSON.stringify(nextUser));
-        addLog('INFO', `${role === 'admin' ? 'Admin' : 'Manager'} logged in`, 'Auth', nextUser.username);
-        return true;
+    setUser(nextUser);
+    localStorage.setItem('user', JSON.stringify(nextUser));
+    if (nextUser.role === 'admin') {
+      localStorage.removeItem('demoAdminPanelData');
+    }
+    addLog('INFO', `${role === 'admin' ? 'Admin' : 'Manager'} logged in`, 'Auth', nextUser.username);
+    return true;
       }
     } catch (error) {
       if (!demoProfile) {
@@ -921,14 +980,14 @@ export const AppProvider = ({ children }) => {
     settings
   });
 
-  const fetchAnalyticsLogs = async (params = {}) => {
+  const fetchAnalyticsLogs = useCallback(async (params = {}) => {
     if (!token) return;
     const result = await getAnalyticsLogsRequest(token, params);
     const entries = Array.isArray(result?.logs) ? result.logs : [];
     const normalized = entries.map(normalizeRemoteLog);
     setRemoteLogs(normalized);
     return normalized;
-  };
+  }, [token]);
 
   const updateAnalytics = async (period = 'day') => {
     if (!token) return;

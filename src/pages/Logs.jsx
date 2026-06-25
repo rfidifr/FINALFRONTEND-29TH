@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { getPunchHistoryRequest, getRechargeHistoryRequest } from '../lib/api';
 
 const Logs = () => {
-  const { logs, user } = useApp();
+  const { logs, user, fetchAnalyticsLogs } = useApp();
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
   const view = queryParams.get('view') || 'MIXED';
@@ -18,7 +18,63 @@ const Logs = () => {
   const [punchError, setPunchError] = useState('');
   const [rechargeError, setRechargeError] = useState('');
 
-  const visibleLogs = logs.filter((log) => log.source !== 'Auth');
+  const visibleLogs = logs;
+
+  const getEntryTimestamp = (entry) =>
+    entry?.timestamp ??
+    entry?.created_at ??
+    entry?.createdAt ??
+    entry?.updated_at ??
+    entry?.updatedAt ??
+    entry?.time ??
+    entry?.date ??
+    entry?.login_at ??
+    entry?.loginAt ??
+    entry?.login_time ??
+    entry?.punched_at ??
+    entry?.punchedAt ??
+    entry?.recharged_at ??
+    entry?.rechargedAt ??
+    entry?.issue_date ??
+    entry?.issued_at ??
+    entry?.issuedAt ??
+    null;
+
+  const parseEntryTimestamp = (value) => {
+    if (!value) return null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+    if (typeof value === 'number') {
+      const normalizedValue = value < 1000000000000 ? value * 1000 : value;
+      const date = new Date(normalizedValue);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+    const trimmedValue = String(value).trim();
+    if (!trimmedValue) return null;
+    if (/^\d+$/.test(trimmedValue)) return parseEntryTimestamp(Number(trimmedValue));
+    const date = new Date(trimmedValue);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+
+  const formatTimestamp = (value) => {
+    const date = parseEntryTimestamp(value);
+    if (!date) return value ? String(value) : '-';
+    return date.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    });
+  };
+
+  const sortNewestFirst = (entries) =>
+    [...entries].sort((a, b) => {
+      const aTime = parseEntryTimestamp(getEntryTimestamp(a))?.getTime() ?? 0;
+      const bTime = parseEntryTimestamp(getEntryTimestamp(b))?.getTime() ?? 0;
+      return bTime - aTime;
+    });
 
   const punchEntries = Array.isArray(punchHistory)
     ? punchHistory
@@ -28,7 +84,9 @@ const Logs = () => {
         ? punchHistory.data
         : Array.isArray(punchHistory?.punch_history)
           ? punchHistory.punch_history
-          : [];
+          : Array.isArray(punchHistory?.punches)
+            ? punchHistory.punches
+            : [];
 
   const rechargeEntries = Array.isArray(rechargeHistory)
     ? rechargeHistory
@@ -38,13 +96,15 @@ const Logs = () => {
         ? rechargeHistory.data
         : Array.isArray(rechargeHistory?.recharge_history)
           ? rechargeHistory.recharge_history
-          : [];
+          : Array.isArray(rechargeHistory?.recharges)
+            ? rechargeHistory.recharges
+            : [];
 
   const isWithinRange = (value) => {
     if (timeFilter === 'ALL') return true;
     if (!value) return true;
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return true;
+    const parsed = parseEntryTimestamp(value);
+    if (!parsed) return true;
     const now = new Date();
     const diffMs = now.getTime() - parsed.getTime();
 
@@ -56,7 +116,7 @@ const Logs = () => {
     return true;
   };
 
-  const getEntryTime = (entry) => entry.timestamp || entry.time || entry.date || entry.created_at || entry.issue_date || '-';
+  const getEntryTime = (entry) => getEntryTimestamp(entry) || '-';
   const getMachineValue = (entry) => entry.machine_id || entry.machineId || entry.machine_name || entry.machineName || '-';
   const getRechargeAmountValue = (entry) => entry.amount || entry.recharge_amount || entry.paid_amount || 0;
   const getTokensIssuedValue = (entry) => entry.tokens_issued || entry.token_balance || entry.credited_tokens || entry.final_balance || entry.balance_added || '-';
@@ -66,7 +126,11 @@ const Logs = () => {
     const loadPunchHistory = async () => {
       try {
         setPunchError('');
-        const result = await getPunchHistoryRequest(user?.token, { limit: 100 });
+        const result = await getPunchHistoryRequest(user?.token, {
+          limit: 100,
+          arcade_id: user?.arcadeId || undefined,
+          card_id: cardIdFilter.trim() || undefined
+        });
         setPunchHistory(result);
       } catch (error) {
         setPunchError(error.message || 'Unable to load punch history');
@@ -76,36 +140,66 @@ const Logs = () => {
     const loadRechargeHistory = async () => {
       try {
         setRechargeError('');
-        const result = await getRechargeHistoryRequest(user?.token, { limit: 100 });
+        const result = await getRechargeHistoryRequest(user?.token, {
+          limit: 100,
+          arcade_id: user?.arcadeId || undefined,
+          card_id: cardIdFilter.trim() || undefined
+        });
         setRechargeHistory(result);
       } catch (error) {
         setRechargeError(error.message || 'Unable to load recharge history');
       }
     };
 
+    const loadAnalyticsLogs = async () => {
+      const periodMap = {
+        HOURLY: 'hour',
+        DAILY: 'day',
+        WEEKLY: 'week',
+        MONTHLY: 'month',
+        YEARLY: 'year'
+      };
+
+      const params = {
+        limit: 100,
+        arcade_id: user?.arcadeId || undefined
+      };
+      if (periodMap[timeFilter]) params.period = periodMap[timeFilter];
+
+      await fetchAnalyticsLogs(params);
+    };
+
     if (user?.token) {
       if (view === 'PUNCH') void loadPunchHistory();
       if (view === 'RECHARGE') void loadRechargeHistory();
+      if (view === 'LOGIN' || view === 'MIXED') void loadAnalyticsLogs();
     }
-  }, [user?.token, view]);
+  }, [user?.token, user?.arcadeId, view, cardIdFilter, timeFilter, fetchAnalyticsLogs]);
 
-  const filteredLogs = visibleLogs.filter((log) => {
+  const filteredLogs = sortNewestFirst(visibleLogs.filter((log) => {
     const matchesType = filter === 'ALL' || log.type === filter;
     const normalizedMessage = String(log.message || '').toLowerCase();
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
 
     const matchesCardId = !normalizedCardId ||
-      normalizedMessage.includes(normalizedCardId) ||
-      String(log.source || '').toLowerCase().includes(normalizedCardId) ||
-      String(log.card_id || log.cardId || '').toLowerCase().includes(normalizedCardId);
+      [
+        log.message,
+        log.source,
+        log.operator,
+        log.card_id,
+        log.cardId,
+        log.machine_id,
+        log.machineId
+      ].some((value) => String(value || '').toLowerCase().includes(normalizedCardId));
+
+    const isLoginLog =
+      normalizedMessage.includes('login') ||
+      normalizedMessage.includes('logged in') ||
+      normalizedMessage.includes('login failed');
 
     const matchesView =
-      view === 'MIXED' ||
-      (view === 'LOGIN' && (
-        normalizedMessage.includes('login') ||
-        normalizedMessage.includes('logged in') ||
-        normalizedMessage.includes('login failed')
-      )) ||
+      (view === 'MIXED' && !isLoginLog) ||
+      (view === 'LOGIN' && isLoginLog) ||
       (view === 'RECHARGE' && (
         normalizedMessage.includes('recharge') ||
         normalizedMessage.includes('card registered') ||
@@ -113,20 +207,34 @@ const Logs = () => {
         normalizedMessage.includes('staff recharge')
       ));
 
-    return matchesType && matchesView && matchesCardId && isWithinRange(log.timestamp || log.time);
-  });
+    return matchesType && matchesView && matchesCardId && isWithinRange(getEntryTime(log));
+  }));
 
-  const filteredPunchEntries = punchEntries.filter((entry) => {
+  const filteredPunchEntries = sortNewestFirst(punchEntries.filter((entry) => {
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
-    const matchesCardId = !normalizedCardId || String(entry.card_id || '').toLowerCase().includes(normalizedCardId);
+    const matchesCardId = !normalizedCardId || [
+      entry.card_id,
+      entry.cardId,
+      entry.machine_id,
+      entry.machineId,
+      entry.machine_name,
+      entry.machineName
+    ].some((value) => String(value || '').toLowerCase().includes(normalizedCardId));
     return matchesCardId && isWithinRange(getEntryTime(entry));
-  });
+  }));
 
-  const filteredRechargeEntries = rechargeEntries.filter((entry) => {
+  const filteredRechargeEntries = sortNewestFirst(rechargeEntries.filter((entry) => {
     const normalizedCardId = cardIdFilter.trim().toLowerCase();
-    const matchesCardId = !normalizedCardId || String(entry.card_id || '').toLowerCase().includes(normalizedCardId);
+    const matchesCardId = !normalizedCardId || [
+      entry.card_id,
+      entry.cardId,
+      entry.machine_id,
+      entry.machineId,
+      entry.machine_name,
+      entry.machineName
+    ].some((value) => String(value || '').toLowerCase().includes(normalizedCardId));
     return matchesCardId && isWithinRange(getEntryTime(entry));
-  });
+  }));
 
   return (
     <div className="space-y-6">
@@ -224,7 +332,7 @@ const Logs = () => {
             ) : (
               filteredLogs.map((log) => (
                 <div key={log.id} className="flex items-start space-x-3 border-b border-slate-800 pb-2 last:border-0">
-                  <span className="text-gray-500 shrink-0 w-24 text-sm">{log.time}</span>
+                  <span className="text-gray-500 shrink-0 w-48 text-sm">{formatTimestamp(getEntryTime(log))}</span>
                   <div className="shrink-0">
                     {log.type === 'ERROR' && <AlertOctagon size={18} className="text-red-500" />}
                     {log.type === 'WARNING' && <AlertTriangle size={18} className="text-amber-500" />}
@@ -274,10 +382,10 @@ const Logs = () => {
                 <tbody className="divide-y divide-gray-100">
                   {filteredPunchEntries.map((entry, index) => (
                     <tr key={entry.id ?? `${entry.card_id}-${getEntryTime(entry)}-${index}`} className="hover:bg-gray-50">
-                      <td className="px-4 py-3 font-mono text-gray-600">{getEntryTime(entry)}</td>
-                      <td className="px-4 py-3 font-mono text-gray-900">{entry.card_id || '-'}</td>
+                      <td className="px-4 py-3 font-mono text-gray-600">{formatTimestamp(getEntryTime(entry))}</td>
+                      <td className="px-4 py-3 font-mono text-gray-900">{entry.card_id || entry.cardId || '-'}</td>
                       <td className="px-4 py-3 text-gray-700">{getMachineValue(entry)}</td>
-                      <td className="px-4 py-3 text-gray-700">{entry.arcade_id || '-'}</td>
+                      <td className="px-4 py-3 text-gray-700">{entry.arcade_id || entry.arcadeId || '-'}</td>
                       <td className="px-4 py-3 text-gray-700">{getPunchTokenValue(entry)}</td>
                     </tr>
                   ))}
@@ -312,15 +420,15 @@ const Logs = () => {
                 <tbody className="divide-y divide-gray-100">
                   {filteredRechargeEntries.map((entry, index) => (
                     <tr key={entry.id ?? `${entry.card_id}-${getEntryTime(entry)}-${index}`} className="hover:bg-gray-50">
-                      <td className="px-4 py-3 font-mono text-gray-600">{getEntryTime(entry)}</td>
-                      <td className="px-4 py-3 font-mono text-gray-900">{entry.card_id || '-'}</td>
+                      <td className="px-4 py-3 font-mono text-gray-600">{formatTimestamp(getEntryTime(entry))}</td>
+                      <td className="px-4 py-3 font-mono text-gray-900">{entry.card_id || entry.cardId || '-'}</td>
                       <td className="px-4 py-3 text-gray-700">â‚¹{getRechargeAmountValue(entry)}</td>
                       <td className="px-4 py-3 text-gray-700">{getTokensIssuedValue(entry)}</td>
                       <td className="px-4 py-3 text-gray-700">{getMachineValue(entry)}</td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-1 bg-gray-100 rounded text-sm font-medium">{entry.payment_type || 'CASH'}</span>
+                        <span className="px-2 py-1 bg-gray-100 rounded text-sm font-medium">{entry.payment_type || entry.paymentMethod || 'CASH'}</span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-gray-500">{entry.payment_ref || '-'}</td>
+                      <td className="px-4 py-3 font-mono text-gray-500">{entry.payment_ref || entry.paymentRef || '-'}</td>
                     </tr>
                   ))}
                 </tbody>

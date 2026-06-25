@@ -90,10 +90,18 @@ export const apiRequest = async (path, options = {}) => {
     const baseMessage = Array.isArray(detail)
       ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
       : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
     const message = response.status >= 500
       ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
       : baseMessage;
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
   }
 
   return payload;
@@ -125,6 +133,9 @@ const tryRequestVariants = async (variants = []) => {
       return await run();
     } catch (error) {
       lastError = error;
+      if (error?.isAuthFailure) {
+        throw error;
+      }
     }
   }
 
@@ -240,7 +251,7 @@ export const createMachineRequest = (token, payload) =>
     method: 'POST',
     token,
     data: compactPayload({
-      id: payload?.id,
+      id: payload?.id || payload?.machine_id,
       name: payload?.name,
       status: payload?.status,
       cost_per_play: payload?.cost_per_play,
@@ -324,48 +335,16 @@ export const getManagerDetailsRequest = (token, params) =>
   });
 
 export const updateAdminPasswordRequest = (token, payload) =>
-  tryRequestVariants([
-    () => apiRequest('/admin/update-password', {
-      method: 'POST',
-      token,
-      data: compactPayload(payload)
-    }),
-    () => apiRequest('/admin/update-password', {
-      method: 'POST',
-      token,
-      form: true,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      data: compactPayload(payload)
-    }),
-    () => apiRequest(`/admin/update-password${toQueryString(compactPayload(payload))}`, {
-      method: 'POST',
-      token
-    })
-  ]);
+  apiRequest(`/admin/update-password${toQueryString(compactPayload(payload))}`, {
+    method: 'POST',
+    token
+  });
 
 export const updateAdminUsernameRequest = (token, payload) =>
-  tryRequestVariants([
-    () => apiRequest('/admin/update-username', {
-      method: 'POST',
-      token,
-      data: compactPayload(payload)
-    }),
-    () => apiRequest('/admin/update-username', {
-      method: 'POST',
-      token,
-      form: true,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      data: compactPayload(payload)
-    }),
-    () => apiRequest(`/admin/update-username${toQueryString(compactPayload(payload))}`, {
-      method: 'POST',
-      token
-    })
-  ]);
+  apiRequest(`/admin/update-username${toQueryString(compactPayload(payload))}`, {
+    method: 'POST',
+    token
+  });
 
 export const viewArcadesRequest = (token) =>
   apiRequest('/admin/view-arcades', {
@@ -416,7 +395,7 @@ export const updateArcadeRequest = (token, payload) => {
 
 export const deleteManagerRequest = (token, payload) =>
   apiRequest(
-    `/admin/delete-manager/${encodeURIComponent(payload?.manager_id || payload?.username || '')}${toQueryString({ username: payload?.username })}`,
+    `/admin/delete-manager/${encodeURIComponent(payload?.manager_id || payload?.username || '')}${toQueryString(payload?.manager_id ? {} : { username: payload?.username })}`,
     {
       method: 'DELETE',
       token
@@ -424,12 +403,43 @@ export const deleteManagerRequest = (token, payload) =>
   );
 
 export const updateManagerRequest = (token, payload) => {
-  return apiRequest('/admin/update-manager', {
+  const managerId = payload?.manager_id;
+  return apiRequest(`/admin/update-manager/${encodeURIComponent(managerId || '')}${toQueryString(compactPayload({
+    username: payload?.username,
+    phone_number: payload?.phone_number
+  }))}`, {
     method: 'PUT',
-    token,
-    data: payload
+    token
   });
 };
+
+export const setDiscountRequest = (token, payload) =>
+  apiRequest(`/admin/set-discount/${encodeURIComponent(payload?.arcade_id || '')}${toQueryString({
+    discount_percentage: payload?.discount_percentage
+  })}`, {
+    method: 'POST',
+    token
+  });
+
+export const viewDiscountRequest = (token, arcadeId) =>
+  apiRequest(`/admin/view-discount/${encodeURIComponent(arcadeId || '')}`, {
+    token
+  });
+
+export const setSecretQuestionRequest = (token, payload) =>
+  apiRequest(`/admin/set-secret-question${toQueryString(compactPayload(payload))}`, {
+    method: 'POST',
+    token
+  });
+
+export const verifySecretQuestionRequest = (payload) =>
+  apiRequest(`/admin/forgot-password/verify-secret-question${toQueryString(compactPayload({
+    username: payload?.username,
+    secret_answer: payload?.secret_answer,
+    new_password: payload?.new_password
+  }))}`, {
+    method: 'POST'
+  });
 
 export const getMachineDetailsRequest = (token, name) =>
   apiRequest(`/admin/machine_details${toQueryString({ name })}`, {
@@ -462,11 +472,10 @@ export const punchRequest = (payload) =>
     data: payload
   });
 
-export const heartbeatRequest = (token, payload) =>
-  apiRequest('/ops/heartscan2', {
+export const heartbeatRequest = (token) =>
+  apiRequest('/ops/heartscan', {
     method: 'POST',
-    token,
-    data: payload
+    token
   });
 
 export const getHomeRequest = () =>

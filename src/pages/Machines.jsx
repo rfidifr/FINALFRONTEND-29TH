@@ -27,7 +27,7 @@ const Machines = () => {
     setIsScanning(true);
     setError('');
     try {
-      const result = await heartbeatRequest(user?.token, { id: 'all' });
+      const result = await heartbeatRequest(user?.token);
       setScanResults(result);
       if (result && Array.isArray(result.devices) && result.devices.length > 0) {
         const dev = result.devices[0];
@@ -185,20 +185,21 @@ const Machines = () => {
             onClick={async () => {
               try {
                 setOpsError('');
-                const result = await heartbeatRequest(user?.token, { id: 'all' });
+                const result = await heartbeatRequest(user?.token);
                 setHeartbeatResult(result);
-                if (result?.message) {
-                  alert(result.message);
+                const message = typeof result === 'string' ? result : result?.message;
+                if (message) {
+                  alert(message);
                 }
               } catch (error) {
-                setOpsError(error.message || 'Unable to send heartbeat');
-                alert('Heartbeat failed: ' + (error.message || 'Check connection'));
+                setOpsError(error.message || 'Unable to send checkpoint');
+                alert('Heartscan failed: ' + (error.message || 'Check connection'));
               }
             }}
             className="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg flex items-center space-x-2 transition-colors font-bold shadow-md"
           >
             <RefreshCw size={20} className={isScanning ? 'animate-spin' : ''} />
-            <span>heartscan2</span>
+            <span>Heartscan</span>
           </button>
           <button
             onClick={openCreateModal}
@@ -351,7 +352,7 @@ const Machines = () => {
                     title="Scan network for new machine nodes"
                   >
                     <RefreshCw size={14} className={isScanning ? 'animate-spin' : ''} />
-                    <span>{isScanning ? 'Scanning...' : 'heartscan2'}</span>
+                    <span>{isScanning ? 'Scanning...' : 'Heartscan'}</span>
                   </button>
                 )}
                 <button 
@@ -405,22 +406,7 @@ const Machines = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Type</label>
-                  <select 
-                    className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                    value={formData.type}
-                    onChange={(e) => setFormData({...formData, type: e.target.value})}
-                  >
-                    <option value="Arcade">Arcade</option>
-                    <option value="Racing">Racing</option>
-                    <option value="Sports">Sports</option>
-                    <option value="Prize">Prize</option>
-                    <option value="Rhythm">Rhythm</option>
-                    <option value="VR">VR</option>
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
                   <select 
@@ -467,17 +453,6 @@ const Machines = () => {
                   placeholder="e.g. 10"
                   value={formData.price}
                   onChange={(e) => setFormData({...formData, price: parseInt(e.target.value || '0')})}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Remark / Location (Optional)</label>
-                <textarea 
-                  className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-y"
-                  placeholder="e.g. Near Food Court"
-                  rows={3}
-                  value={formData.remark}
-                  onChange={(e) => setFormData({...formData, remark: e.target.value})}
                 />
               </div>
 
