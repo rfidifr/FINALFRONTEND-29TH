@@ -4,17 +4,64 @@ import { useApp } from '../context/AppContext';
 import { jsPDF } from 'jspdf';
 
 const ExportReports = () => {
-  const { inventory, transactions, logs } = useApp();
-  const [reportType, setReportType] = useState('transactions');
+  const { inventory, transactions, logs, user } = useApp();
+  const [reportType, setReportType] = useState('mixed');
   const [format, setFormat] = useState('CSV');
   const [isExporting, setIsExporting] = useState(false);
   const [error, setError] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const isManager = user?.role === 'employee';
+
+  // Reset report type if manager somehow has login selected
+  React.useEffect(() => {
+    if (isManager && reportType === 'login') {
+      setReportType('mixed');
+    }
+  }, [isManager, reportType]);
+
+  const getEntryTimestamp = (entry) =>
+    entry?.timestamp || entry?.created_at || entry?.createdAt || 
+    entry?.updated_at || entry?.updatedAt || entry?.time || entry?.date ||
+    entry?.login_at || entry?.loginAt || entry?.login_time || 
+    entry?.punched_at || entry?.punchedAt || entry?.recharged_at || 
+    entry?.rechargedAt || entry?.issue_date || entry?.issued_at || 
+    entry?.issuedAt || null;
+
+  const parseEntryTimestamp = (value) => {
+    if (!value) return null;
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+    if (typeof value === 'number') {
+      const normalizedValue = value < 1000000000000 ? value * 1000 : value;
+      const date = new Date(normalizedValue);
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+    const trimmedValue = String(value).trim();
+    if (!trimmedValue) return null;
+    if (/^\d+$/.test(trimmedValue)) return parseEntryTimestamp(Number(trimmedValue));
+    const date = new Date(trimmedValue);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+
+  const filterByDateRange = (data) => {
+    if (!startDate && !endDate) return data;
+    
+    const start = startDate ? new Date(startDate) : new Date(0);
+    const end = endDate ? new Date(endDate + 'T23:59:59') : new Date();
+    
+    return data.filter((item) => {
+      const itemDate = parseEntryTimestamp(getEntryTimestamp(item));
+      if (!itemDate) return true;
+      return itemDate >= start && itemDate <= end;
+    });
+  };
 
   const reportConfig = useMemo(() => ({
     transactions: {
       label: 'Transaction History',
       filename: 'transactions',
-      getData: () => transactions
+      getData: () => filterByDateRange(transactions)
     },
     inventory: {
       label: 'Card Inventory Status',
@@ -24,14 +71,36 @@ const ExportReports = () => {
     revenue: {
       label: 'Revenue Summary',
       filename: 'revenue',
-      getData: () => transactions.filter((tx) => tx.type === 'CREDIT')
+      getData: () => filterByDateRange(transactions.filter((tx) => tx.type === 'CREDIT'))
     },
-    audit: {
-      label: 'Operator Audit Logs',
-      filename: 'audit',
-      getData: () => logs
+    mixed: {
+      label: 'Audit: Mixed Logs',
+      filename: 'mixed-logs',
+      getData: () => filterByDateRange(logs)
+    },
+    login: {
+      label: 'Audit: System Logins',
+      filename: 'login-logs',
+      getData: () => filterByDateRange(logs.filter((log) => {
+        const msg = String(log.message || '').toLowerCase();
+        return msg.includes('login') || msg.includes('logged in') || msg.includes('login failed');
+      }))
+    },
+    recharge: {
+      label: 'Audit: Recharge History',
+      filename: 'recharge-logs',
+      getData: () => filterByDateRange(logs.filter((log) => {
+        const msg = String(log.message || '').toLowerCase();
+        return msg.includes('recharge') || msg.includes('card registered') || 
+               msg.includes('bulk recharge') || msg.includes('staff recharge');
+      }))
+    },
+    punch: {
+      label: 'Audit: Punch History',
+      filename: 'punch-logs',
+      getData: () => filterByDateRange(logs) // For now, filter later when we have punch logs
     }
-  }), [inventory, logs, transactions]);
+  }), [inventory, logs, transactions, startDate, endDate]);
 
   const selectedReport = reportConfig[reportType];
 
@@ -45,7 +114,9 @@ const ExportReports = () => {
   const normalizeRows = (rows) => rows.map((row) => {
     const normalized = {};
     Object.entries(row).forEach(([key, value]) => {
-      normalized[key] = formatCellValue(value);
+      if (key !== 'id') {
+        normalized[key] = formatCellValue(value);
+      }
     });
     return normalized;
   });
@@ -177,18 +248,34 @@ const ExportReports = () => {
                 value={reportType}
                 onChange={(e) => setReportType(e.target.value)}
               >
-                <option value="transactions">Transaction History</option>
-                <option value="inventory">Card Inventory Status</option>
-                <option value="revenue">Revenue Summary</option>
-                <option value="audit">Operator Audit Logs</option>
+                <option value="mixed">Audit: Mixed Logs</option>
+                {!isManager && <option value="login">Audit: System Logins</option>}
+                <option value="recharge">Audit: Recharge History</option>
+                <option value="punch">Audit: Punch History</option>
               </select>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">Date Range</label>
-              <div className="flex items-center space-x-2 p-3 border border-gray-300 rounded-lg bg-gray-50 text-gray-500 cursor-not-allowed">
-                <Calendar size={18} />
-                <span>Last 30 Days</span>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">Start Date</label>
+                  <input
+                    type="date"
+                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 mb-1 block">End Date</label>
+                  <input
+                    type="date"
+                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 

@@ -35,7 +35,12 @@ const DashboardHome = () => {
   const { inventory, machines, logs, revenueTrends, dashboardSummary, updateAnalytics } = useApp();
   const [period, setPeriod] = React.useState('day');
 
-  const totalRevenue = dashboardSummary?.total_revenue ?? machines.reduce((sum, machine) => sum + (machine.revenueToday || 0), 0);
+  // Call updateAnalytics on mount
+  React.useEffect(() => {
+    updateAnalytics('day');
+  }, [updateAnalytics]);
+
+  const totalRevenue = dashboardSummary?.total_revenue ?? dashboardSummary?.today_revenue ?? machines.reduce((sum, machine) => sum + (machine.revenueToday || 0), 0);
   const activeCards = dashboardSummary?.active_cards ?? inventory.filter((card) => card.status === 'ACTIVE').length;
   const activePlayers = dashboardSummary?.active_players ?? machines.filter((machine) => machine.status === 'BUSY').length;
 

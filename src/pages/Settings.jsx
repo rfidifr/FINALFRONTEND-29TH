@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Save, AlertTriangle, Plus, Trash2, Database, UserPlus, Search, UserCheck, Key, Layers } from 'lucide-react';
+import { Save, AlertTriangle, Plus, Trash2, Database, UserPlus, Search, UserCheck, Key, Layers, Lock } from 'lucide-react';
 import {
   createArcadeRequest,
   createManagerRequest,
@@ -24,7 +24,7 @@ const Settings = () => {
   const [arcadeCreateForm, setArcadeCreateForm] = useState({ name: '', location: '' });
   const [managerCreateForm, setManagerCreateForm] = useState({ username: '', password: '', arcade_id: '', phone_number: '' });
   const [managerDetailsForm, setManagerDetailsForm] = useState({ username: '', id: '' });
-  const [passwordForm, setPasswordForm] = useState({ old_password: '', new_password: '' });
+  const [passwordForm, setPasswordForm] = useState({ old_password: '', new_password: '', confirm_password: '' });
   const [usernameForm, setUsernameForm] = useState({ username: '', new_username: '' });
   const [arcadeUpdateForm, setArcadeUpdateForm] = useState({ arcade_id: '', name: '', location: '' });
   const [managerDeleteForm, setManagerDeleteForm] = useState({ username: '' });
@@ -32,7 +32,6 @@ const Settings = () => {
   const [discountForm, setDiscountForm] = useState({ arcade_id: '', discount_percentage: '' });
   const [discountViewForm, setDiscountViewForm] = useState({ arcade_id: '' });
   const [secretQuestionForm, setSecretQuestionForm] = useState({ secret_question: '', secret_answer: '' });
-  const [secretRecoveryForm, setSecretRecoveryForm] = useState({ username: '', secret_answer: '', new_password: '' });
   const [adminApiError, setAdminApiError] = useState('');
   const [adminApiResult, setAdminApiResult] = useState(null);
   const [actionErrors, setActionErrors] = useState({});
@@ -337,6 +336,10 @@ const Settings = () => {
       throw new Error('Old password and new password are required');
     }
 
+    if (oldPassword === newPassword) {
+      throw new Error('New password must be different from the old password');
+    }
+
     const data = getDemoAdminData();
     if (data.admin.password !== oldPassword) {
       throw new Error('Old password is incorrect');
@@ -364,9 +367,18 @@ const Settings = () => {
   const buildPasswordUpdatePayload = () => {
     const oldPassword = trimValue(passwordForm.old_password);
     const newPassword = trimValue(passwordForm.new_password);
+    const confirmPassword = trimValue(passwordForm.confirm_password);
 
-    if (!oldPassword || !newPassword) {
-      throw new Error('Old password and new password are required');
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      throw new Error('All password fields are required');
+    }
+
+    if (oldPassword === newPassword) {
+      throw new Error('New password must be different from the old password');
+    }
+
+    if (newPassword !== confirmPassword) {
+      throw new Error('New password and confirm password do not match');
     }
 
     return {
@@ -621,13 +633,24 @@ const Settings = () => {
               <div className="space-y-3 flex-grow">
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Current Admin Password</label>
-                  <input type="password" value={passwordForm.old_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, old_password: e.target.value }))} className="w-full rounded-xl border border-rose-100 bg-white p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="old_password" />
-                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
+                    <input type="password" value={passwordForm.old_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, old_password: e.target.value }))} className="w-full pl-10 pr-4 py-3 rounded-xl border border-rose-100 bg-white text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="old_password" />
+                  </div>
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">New Admin Password</label>
-                  <input type="password" value={passwordForm.new_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full rounded-xl border border-rose-100 bg-white p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="new_password" />
-                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
+                    <input type="password" value={passwordForm.new_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full pl-10 pr-4 py-3 rounded-xl border border-rose-100 bg-white text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="new_password" />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Confirm New Password</label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={16} />
+                    <input type="password" value={passwordForm.confirm_password} onChange={(e) => setPasswordForm((prev) => ({ ...prev, confirm_password: e.target.value }))} className="w-full pl-10 pr-4 py-3 rounded-xl border border-rose-100 bg-white text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-rose-500/20" placeholder="confirm_password" />
+                  </div>
                 </div>
               </div>
               <button
@@ -636,7 +659,7 @@ const Settings = () => {
                   demoRequest: updateDemoPasswordAction,
                   fallbackMessage: 'Unable to update admin password',
                   successMessage: 'Admin password updated successfully',
-                  resetForm: () => setPasswordForm({ old_password: '', new_password: '' }),
+                  resetForm: () => setPasswordForm({ old_password: '', new_password: '', confirm_password: '' }),
                   errorKey: 'passwordUpdate'
                 })}
                 className="w-full rounded-xl bg-rose-500 py-3 text-white font-bold text-sm shadow-lg shadow-rose-500/20 hover:bg-rose-600 transition-all active:scale-[0.98]"
@@ -1171,51 +1194,7 @@ const Settings = () => {
               )}
             </div>
 
-            {/* Forgot Password Card */}
-            <div className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm space-y-6 flex flex-col">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-lime-50 rounded-xl text-lime-600">
-                  <UserCheck size={24} />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900">Forgot Password</h4>
-                  <p className="text-[10px] text-slate-500 leading-tight">Recover password with username, secret_answer, and new_password query values.</p>
-                </div>
-              </div>
-              <div className="space-y-3 flex-grow">
-                <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Username</label>
-                  <input type="text" value={secretRecoveryForm.username} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, username: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="username" />
-                  <p className="text-[9px] text-slate-400 mt-1">Required query value</p>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">Secret Answer</label>
-                  <input type="text" value={secretRecoveryForm.secret_answer} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, secret_answer: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="secret_answer" />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider ml-1">New Password</label>
-                  <input type="password" value={secretRecoveryForm.new_password} onChange={(e) => setSecretRecoveryForm((prev) => ({ ...prev, new_password: e.target.value }))} className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm focus:bg-white transition-all outline-none focus:ring-2 focus:ring-lime-500/20" placeholder="new_password" />
-                </div>
-              </div>
-              <button
-                onClick={() => runAdminAction({
-                  request: () => verifySecretQuestionRequest(buildSecretRecoveryPayload()),
-                  demoRequest: verifyDemoSecretQuestionAction,
-                  fallbackMessage: 'Unable to verify secret question',
-                  successMessage: 'Password recovery verified successfully',
-                  resetForm: () => setSecretRecoveryForm({ username: '', secret_answer: '', new_password: '' }),
-                  errorKey: 'secretQuestionVerify'
-                })}
-                className="w-full rounded-xl bg-lime-600 py-3 text-white font-bold text-sm shadow-lg shadow-lime-600/20 hover:bg-lime-700 transition-all active:scale-[0.98]"
-              >
-                Forgot Password
-              </button>
-              {actionErrors.secretQuestionVerify && (
-                <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
-                  {actionErrors.secretQuestionVerify}
-                </p>
-              )}
-            </div>
+
           </div>
         </div>
 

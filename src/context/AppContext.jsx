@@ -19,7 +19,33 @@ import {
   rechargeManagerCardRequest,
   refundManagerCardRequest,
   replaceManagerCardRequest,
-  updateMachineStatusRequest
+  updateMachineStatusRequest,
+  blockCardRequest,
+  unblockCardRequest,
+  getCardTransactionHistoryRequest,
+  getLowBalanceAlertRequest,
+  getTokenStorageRequest,
+  updateTokenStorageRequest,
+  pingMachineRequest,
+  resetMachineRequest,
+  getMachineUsageStatsRequest,
+  getSystemStatusRequest,
+  getActivityLogsRequest,
+  generateDailyReportRequest,
+  generateWeeklyReportRequest,
+  generateMonthlyReportRequest,
+  updatePasswordWithOldRequest,
+  getSecretQuestionRequest,
+  verifyRecoveryKeyRequest,
+  verifySecretQuestionRequest,
+  setSecretQuestionRequest,
+
+  generateRecoveryKeyRequest,
+  createAdminRequest,
+  viewAdminRecoveryKeyRequest,
+  superAdminChangePasswordRequest,
+  patchManagerMachineRequest,
+  deleteAdminMachineRequest
 } from '../lib/api';
 import { resolveDemoCredentials } from '../lib/demoAdmin';
 
@@ -112,27 +138,44 @@ const createDemoAccessToken = ({ username, role, arcadeId }) => {
 };
 
 const normalizeUiMachineStatus = (status) => {
-  switch (status) {
+  const normalizedStatus = String(status || '');
+  switch (normalizedStatus) {
+    case 'ONLINE':
     case 'ACTIVE':
       return 'ACTIVE';
-    case 'INACTIVE':
-      return 'MAINTENANCE';
-    case 'BLOCKED':
-      return 'MAINTENANCE';
+    case 'BUSY':
+    case 'busy':
+      return 'BUSY';
+    case 'OFFLINE':
+    case 'MAINTENANCE':
+    case 'Maintenance':
+      return 'Maintenance';
     case 'EXPIRED':
-      return 'MAINTENANCE';
+      return 'EXPIRED';
+    case 'DELETED':
+      return 'DELETED';
     default:
-      return status || 'ACTIVE';
+      return normalizedStatus || 'ACTIVE';
   }
 };
 
 const normalizeApiMachineStatus = (status) => {
-  switch (status) {
+  const normalizedStatus = String(status || '');
+  switch (normalizedStatus) {
+    case 'ONLINE':
     case 'ACTIVE':
-    case 'BUSY':
       return 'ACTIVE';
+    case 'BUSY':
+    case 'busy':
+      return 'busy';
+    case 'OFFLINE':
     case 'MAINTENANCE':
-      return 'BLOCKED';
+    case 'Maintenance':
+      return 'Maintenance';
+    case 'EXPIRED':
+      return 'EXPIRED';
+    case 'DELETED':
+      return 'DELETED';
     default:
       return 'ACTIVE';
   }
@@ -313,11 +356,11 @@ const normalizeRevenueSeries = (rawSeries) => {
 
 export const AppProvider = ({ children }) => {
   // Ensure no stale or mock data is shown; always prefer real-time backend state.
-  const [inventory, setInventory] = useState([]);
+  const [inventory, setInventory] = useState(() => getStoredState('inventory', []));
   const [users, setUsers] = useState([]);
-  const [transactions, setTransactions] = useState([]);
-  const [machines, setMachines] = useState([]);
-  const [localLogs, setLocalLogs] = useState([]);
+  const [transactions, setTransactions] = useState(() => getStoredState('transactions', []));
+  const [machines, setMachines] = useState(() => getStoredState('machines', []));
+  const [localLogs, setLocalLogs] = useState(() => getStoredState('logs', []));
   const [remoteLogs, setRemoteLogs] = useState([]);
   const [settings, setSettings] = useState(() => normalizeSettingsConfig(getStoredState('settings', INITIAL_SETTINGS)));
   const [dashboardSummary, setDashboardSummary] = useState(null);
@@ -373,6 +416,10 @@ export const AppProvider = ({ children }) => {
   }, [inventory, machines]);
 
   useEffect(() => localStorage.setItem('settings', JSON.stringify(settings)), [settings]);
+  useEffect(() => localStorage.setItem('inventory', JSON.stringify(inventory)), [inventory]);
+  useEffect(() => localStorage.setItem('transactions', JSON.stringify(transactions)), [transactions]);
+  useEffect(() => localStorage.setItem('machines', JSON.stringify(machines)), [machines]);
+  useEffect(() => localStorage.setItem('logs', JSON.stringify(localLogs)), [localLogs]);
 
   const addLog = (type, message, source, operator = null) => {
     const newLog = {
@@ -525,9 +572,8 @@ export const AppProvider = ({ children }) => {
 
       if (machineMap.size > 0) {
         setMachines(Array.from(machineMap.values()));
-      } else {
-        setMachines([]);
       }
+      // If backend returns no machines, keep existing local ones
     }
 
     const failedRequests = [
@@ -572,59 +618,31 @@ export const AppProvider = ({ children }) => {
   }, [settings?.expiryEnabled, settings?.expiryDate, inventory]);
 
   const login = async (username, password, preferredRole = 'employee') => {
-    const demoProfile = preferredRole === 'admin' ? null : resolveDemoCredentials(username, password);
+    // ONLY: Try backend login
+    const response = await loginRequest(username, password);
+    const accessToken = response?.access_token;
+    if (accessToken) {
+      const claims = decodeJwtPayload(accessToken);
+      const role = normalizeRole(claims?.role || claims?.user_role || preferredRole, preferredRole);
+      const nextUser = {
+        username: claims?.sub || claims?.username || username,
+        role,
+        token: accessToken,
+        tokenType: response?.token_type || 'bearer',
+        arcadeId: claims?.arcade_id || claims?.arcadeId || null,
+        isDemo: false
+      };
 
-    try {
-      const response = await loginRequest(username, password);
-      const accessToken = response?.access_token;
-      if (accessToken) {
-        const claims = decodeJwtPayload(accessToken);
-        const role = normalizeRole(claims?.role || claims?.user_role || preferredRole, preferredRole);
-        const nextUser = {
-          username: claims?.sub || claims?.username || username,
-          role,
-          token: accessToken,
-          tokenType: response?.token_type || 'bearer',
-          arcadeId: claims?.arcade_id || claims?.arcadeId || null,
-          isDemo: false
-        };
-
-    setUser(nextUser);
-    localStorage.setItem('user', JSON.stringify(nextUser));
-    if (nextUser.role === 'admin') {
-      localStorage.removeItem('demoAdminPanelData');
-    }
-    addLog('INFO', `${role === 'admin' ? 'Admin' : 'Manager'} logged in`, 'Auth', nextUser.username);
-    return true;
+      setUser(nextUser);
+      localStorage.setItem('user', JSON.stringify(nextUser));
+      if (nextUser.role === 'admin') {
+        localStorage.removeItem('demoAdminPanelData');
       }
-    } catch (error) {
-      if (!demoProfile) {
-        throw error;
-      }
+      addLog('INFO', `${role === 'admin' ? 'Admin' : 'Manager'} logged in`, 'Auth', nextUser.username);
+      return true;
     }
 
-    if (!demoProfile) {
-      return false;
-    }
-
-    const nextUser = {
-      username: demoProfile.username,
-      role: demoProfile.role,
-      token: createDemoAccessToken(demoProfile),
-      tokenType: 'bearer',
-      arcadeId: demoProfile.arcadeId,
-      isDemo: true
-    };
-
-    setUser(nextUser);
-    localStorage.setItem('user', JSON.stringify(nextUser));
-    addLog(
-      'INFO',
-      `${nextUser.role === 'admin' ? 'Admin' : 'Manager'} logged in using demo credentials`,
-      'Auth',
-      nextUser.username
-    );
-    return true;
+    return false;
   };
 
   const logout = () => {
@@ -1028,6 +1046,147 @@ export const AppProvider = ({ children }) => {
     return result;
   };
 
+  const blockManagedCard = async (cardId, reason) => {
+    if (!token) throw new Error('Please login again to block cards');
+    await blockCardRequest(token, cardId, reason);
+    setInventory((prev) => prev.map((card) =>
+      card.id === cardId ? { ...card, status: 'BLOCKED' } : card
+    ));
+    addLog('WARNING', `Card ${cardId} blocked: ${reason}`, 'Cards');
+  };
+
+  const unblockManagedCard = async (cardId) => {
+    if (!token) throw new Error('Please login again to unblock cards');
+    await unblockCardRequest(token, cardId);
+    setInventory((prev) => prev.map((card) =>
+      card.id === cardId ? { ...card, status: 'ACTIVE' } : card
+    ));
+    addLog('INFO', `Card ${cardId} unblocked`, 'Cards');
+  };
+
+  const fetchCardTransactionHistory = async (cardId, limit = 50) => {
+    if (!token) throw new Error('Authentication required');
+    return await getCardTransactionHistoryRequest(token, cardId, limit);
+  };
+
+  const fetchLowBalanceAlerts = async (threshold = 100) => {
+    if (!token) throw new Error('Authentication required');
+    return await getLowBalanceAlertRequest(token, threshold);
+  };
+
+  const fetchTokenStorage = async () => {
+    if (!token) throw new Error('Authentication required');
+    return await getTokenStorageRequest(token);
+  };
+
+  const updateManagedTokenStorage = async (data) => {
+    if (!token) throw new Error('Authentication required');
+    return await updateTokenStorageRequest(token, data);
+  };
+
+  const pingManagedMachine = async (machineId) => {
+    if (!token) throw new Error('Authentication required');
+    return await pingMachineRequest(token, machineId);
+  };
+
+  const resetManagedMachine = async (machineId) => {
+    if (!token) throw new Error('Authentication required');
+    return await resetMachineRequest(token, machineId);
+  };
+
+  const fetchMachineUsageStats = async (machineId, period = 'day') => {
+    if (!token) throw new Error('Authentication required');
+    return await getMachineUsageStatsRequest(token, machineId, period);
+  };
+
+  const fetchSystemStatus = async () => {
+    if (!token) throw new Error('Authentication required');
+    return await getSystemStatusRequest(token);
+  };
+
+  const fetchFullActivityLogs = async (params = {}) => {
+    if (!token) throw new Error('Authentication required');
+    return await getActivityLogsRequest(token, params);
+  };
+
+  const generateDailyReport = async (date) => {
+    if (!token) throw new Error('Authentication required');
+    return await generateDailyReportRequest(token, date);
+  };
+
+  const generateWeeklyReport = async (startDate, endDate) => {
+    if (!token) throw new Error('Authentication required');
+    return await generateWeeklyReportRequest(token, startDate, endDate);
+  };
+
+  const generateMonthlyReport = async (year, month) => {
+    if (!token) throw new Error('Authentication required');
+    return await generateMonthlyReportRequest(token, year, month);
+  };
+
+  const updatePasswordWithOld = async (oldPassword, newPassword) => {
+    if (!token) throw new Error('Please login again to update password');
+    if (oldPassword === newPassword) throw new Error('New password must be different from the old password');
+    return await updatePasswordWithOldRequest(token, oldPassword, newPassword);
+  };
+
+  const generateRecoveryKey = async (adminUsername, recoveryKeys) => {
+    if (!token) throw new Error('Please login again to generate recovery keys');
+    return await generateRecoveryKeyRequest(token, adminUsername, recoveryKeys);
+  };
+
+  const createAdminAccount = async (username, password, phoneNumber) => {
+    if (!token) throw new Error('Please login again to create admin accounts');
+    return await createAdminRequest(token, username, password, phoneNumber);
+  };
+
+  const viewAdminRecoveryKey = async (adminUsername) => {
+    if (!token) throw new Error('Please login again to view recovery keys');
+    return await viewAdminRecoveryKeyRequest(token, adminUsername);
+  };
+
+  const superAdminChangePassword = async (oldPassword, newPassword) => {
+    if (!token) throw new Error('Please login again to change password');
+    if (oldPassword === newPassword) throw new Error('New password must be different from the old password');
+    return await superAdminChangePasswordRequest(token, oldPassword, newPassword);
+  };
+
+  const patchManagedMachine = async (machineId, { status, cost }) => {
+    if (!token) throw new Error('Please login again to update machine');
+    const response = await patchManagerMachineRequest(token, machineId, { status, cost });
+    const updatedMachine = enrichMachineRecord({
+      id: machineId,
+      status: status ? normalizeUiMachineStatus(status) : undefined,
+      price: cost ? Number(cost) : undefined,
+      cost_per_play: cost ? Number(cost) : undefined
+    });
+    updateMachine(updatedMachine);
+    return response;
+  };
+
+  const deleteManagedMachine = async (machineId) => {
+    if (!token) throw new Error('Please login again to delete machine');
+    await deleteAdminMachineRequest(token, machineId);
+    deleteMachine(machineId);
+  };
+
+  const setSecretQuestion = async (secretQuestion, secretAnswer) => {
+    if (!token) throw new Error('Please login again to set secret question');
+    return await setSecretQuestionRequest(token, { secret_question: secretQuestion, secret_answer: secretAnswer });
+  };
+
+  const getSecretQuestion = async (username) => {
+    return await getSecretQuestionRequest(username);
+  };
+
+  const verifySecretQuestion = async (username, secretAnswer, newPassword) => {
+    return await verifySecretQuestionRequest({ username, secret_answer: secretAnswer, new_password: newPassword });
+  };
+
+  const verifyRecoveryKey = async (username, recoveryKey, newPassword) => {
+    return await verifyRecoveryKeyRequest(username, recoveryKey, newPassword);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1071,16 +1230,40 @@ export const AppProvider = ({ children }) => {
         refundManagedCard,
         removeManagedCard,
         replaceManagedCard,
-    createManagedMachine,
-    updateManagedMachineStatus,
-    syncMachineDetails,
+        createManagedMachine,
+        updateManagedMachineStatus,
+        syncMachineDetails,
         fetchAnalyticsLogs,
         updateAnalytics,
         fetchRechargeHistory,
         fetchPunchHistory,
-        isBackendCard
-      }}
-    >
+        isBackendCard,
+        blockManagedCard,
+        unblockManagedCard,
+        fetchCardTransactionHistory,
+        fetchLowBalanceAlerts,
+        fetchTokenStorage,
+        updateManagedTokenStorage,
+        pingManagedMachine,
+        resetManagedMachine,
+        fetchMachineUsageStats,
+        fetchSystemStatus,
+        fetchFullActivityLogs,
+        generateDailyReport,
+        generateWeeklyReport,
+        generateMonthlyReport,
+        updatePasswordWithOld,
+        generateRecoveryKey,
+        createAdminAccount,
+        viewAdminRecoveryKey,
+        superAdminChangePassword,
+        getSecretQuestion,
+        verifySecretQuestion,
+        verifyRecoveryKey,
+        setSecretQuestion,
+        patchManagedMachine,
+        deleteManagedMachine
+      }}>
       {children}
     </AppContext.Provider>
   );

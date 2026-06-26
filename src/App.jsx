@@ -24,6 +24,7 @@ import ManagerDashboardHome from './pages/ManagerDashboardHome';
 import Settings from './pages/Settings';
 import About from './pages/About';
 import Support from './pages/Support';
+import SuperAdminDashboard from './pages/SuperAdminDashboard';
 
 // Generic Protected Route (Authentication only)
 const ProtectedRoute = ({ children }) => {
@@ -49,6 +50,16 @@ const AdminRoute = ({ children }) => {
   if (!user) return <Navigate to="/" replace />;
   if (user.role !== 'admin') {
     return <Navigate to="/employee" replace />;
+  }
+  return children;
+};
+
+const SuperAdminRoute = ({ children }) => {
+  const { user } = useApp();
+  if (!user) return <Navigate to="/" replace />;
+  // Check if user is super admin (username is 'superadmin')
+  if (user.username !== 'superadmin') {
+    return <Navigate to="/admin" replace />;
   }
   return children;
 };
@@ -103,6 +114,13 @@ function App() {
           <Route path="about" element={<About />} />
           <Route path="support" element={<Support />} />
         </Route>
+
+        {/* Super Admin Route */}
+        <Route path="/superadmin" element={
+          <SuperAdminRoute>
+            <SuperAdminDashboard />
+          </SuperAdminRoute>
+        } />
 
         {/* Legacy redirect for manager */}
         <Route path="/manager/*" element={<Navigate to="/admin" replace />} />

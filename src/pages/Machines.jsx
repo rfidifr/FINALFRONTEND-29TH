@@ -54,18 +54,30 @@ const Machines = () => {
 
   const getStatusColor = (status) => {
     switch (status) {
+      case 'ONLINE':
       case 'ACTIVE': return 'bg-green-900/50 text-green-400 border-green-900';
-      case 'BUSY': return 'bg-blue-900/50 text-blue-400 border-blue-900';
-      case 'MAINTENANCE': return 'bg-amber-900/50 text-amber-400 border-amber-900';
+      case 'BUSY':
+      case 'busy': return 'bg-blue-900/50 text-blue-400 border-blue-900';
+      case 'OFFLINE':
+      case 'MAINTENANCE':
+      case 'Maintenance': return 'bg-amber-900/50 text-amber-400 border-amber-900';
+      case 'EXPIRED': return 'bg-red-900/50 text-red-400 border-red-900';
+      case 'DELETED': return 'bg-gray-700/50 text-gray-400 border-gray-600';
       default: return 'bg-gray-800 text-gray-400 border-gray-700';
     }
   };
 
   const getStatusIcon = (status) => {
     switch (status) {
+      case 'ONLINE':
       case 'ACTIVE': return <Wifi size={14} className="mr-1" />;
-      case 'BUSY': return <MonitorPlay size={14} className="mr-1" />;
-      case 'MAINTENANCE': return <AlertTriangle size={14} className="mr-1" />;
+      case 'BUSY':
+      case 'busy': return <MonitorPlay size={14} className="mr-1" />;
+      case 'OFFLINE':
+      case 'MAINTENANCE':
+      case 'Maintenance': return <AlertTriangle size={14} className="mr-1" />;
+      case 'EXPIRED': return <AlertTriangle size={14} className="mr-1" />;
+      case 'DELETED': return <Trash2 size={14} className="mr-1" />;
       default: return null;
     }
   };
@@ -100,10 +112,16 @@ const Machines = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const isEdit = machines.some((machine) => machine.id === formData.id);
+    
     if (!formData.id.trim()) return setError('Machine ID is required');
     if (!formData.name.trim()) return setError('Machine name is required');
-    if (!formData.arcadeId.trim()) return setError('Arcade ID is required');
-    if (!formData.ipAddress.trim()) return setError('IP Address is required');
+    
+    // Only require arcade ID and IP address when creating
+    if (!isEdit) {
+      if (!formData.arcadeId.trim()) return setError('Arcade ID is required');
+      if (!formData.ipAddress.trim()) return setError('IP Address is required');
+    }
 
     try {
       const existing = machines.find(m => m.id === formData.id);
@@ -224,27 +242,33 @@ const Machines = () => {
       </div>
 
       {/* Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <p className="text-gray-500 text-xs font-medium uppercase">Total Machines</p>
           <h3 className="text-2xl font-bold text-gray-900 mt-1">{machines.length}</h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-gray-500 text-xs font-medium uppercase">Active</p>
+          <p className="text-gray-500 text-xs font-medium uppercase">Online</p>
           <h3 className="text-2xl font-bold text-green-600 mt-1">
-            {machines.filter(m => m.status === 'ACTIVE' || m.status === 'BUSY').length}
+            {machines.filter(m => m.status === 'ONLINE' || m.status === 'ACTIVE').length}
           </h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <p className="text-gray-500 text-xs font-medium uppercase">Busy</p>
           <h3 className="text-2xl font-bold text-blue-600 mt-1">
-            {machines.filter(m => m.status === 'BUSY').length}
+            {machines.filter(m => m.status === 'BUSY' || m.status === 'busy').length}
           </h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-gray-500 text-xs font-medium uppercase">Maintenance</p>
+          <p className="text-gray-500 text-xs font-medium uppercase">Offline</p>
           <h3 className="text-2xl font-bold text-amber-600 mt-1">
-            {machines.filter(m => m.status === 'MAINTENANCE').length}
+            {machines.filter(m => m.status === 'OFFLINE' || m.status === 'MAINTENANCE' || m.status === 'Maintenance').length}
+          </h3>
+        </div>
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+          <p className="text-gray-500 text-xs font-medium uppercase">Expired</p>
+          <h3 className="text-2xl font-bold text-red-600 mt-1">
+            {machines.filter(m => m.status === 'EXPIRED').length}
           </h3>
         </div>
       </div>
@@ -415,34 +439,38 @@ const Machines = () => {
                     onChange={(e) => setFormData({...formData, status: e.target.value})}
                   >
                     <option value="ACTIVE">Active</option>
-                    <option value="BUSY">Busy</option>
-                    <option value="MAINTENANCE">Maintenance</option>
+                    <option value="busy">Busy</option>
+                    <option value="Maintenance">Maintenance</option>
+                    <option value="EXPIRED">Expired</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Arcade ID</label>
-                  <input 
-                    type="text" 
-                    className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
-                    value={formData.arcadeId}
-                    onChange={(e) => setFormData({...formData, arcadeId: e.target.value})}
-                    placeholder="e.g. ARC-001"
-                  />
+              {/* Only show Arcade ID and IP Address in create mode */}
+              {!machines.some((machine) => machine.id === formData.id) && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Arcade ID</label>
+                    <input 
+                      type="text" 
+                      className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={formData.arcadeId}
+                      onChange={(e) => setFormData({...formData, arcadeId: e.target.value})}
+                      placeholder="e.g. ARC-001"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">IP Address</label>
+                    <input 
+                      type="text" 
+                      className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={formData.ipAddress}
+                      onChange={(e) => setFormData({...formData, ipAddress: e.target.value})}
+                      placeholder="192.168.1.10"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">IP Address</label>
-                  <input 
-                    type="text" 
-                    className="w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none"
-                    value={formData.ipAddress}
-                    onChange={(e) => setFormData({...formData, ipAddress: e.target.value})}
-                    placeholder="192.168.1.10"
-                  />
-                </div>
-              </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Cost per Play (tokens)</label>

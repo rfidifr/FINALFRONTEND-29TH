@@ -6,6 +6,10 @@ const DEFAULT_DEMO_ADMIN_DATA = {
     password: '',
     arcade_id: 'DEMO-ADMIN'
   },
+  superadmin: {
+    username: 'superadmin',
+    password: 'superpass123'
+  },
   employee: {
     username: 'employee',
     password: 'employee123',
@@ -38,6 +42,10 @@ export const getDemoAdminData = () => {
         ...DEFAULT_DEMO_ADMIN_DATA.admin,
         ...(parsed?.admin || {})
       },
+      superadmin: {
+        ...DEFAULT_DEMO_ADMIN_DATA.superadmin,
+        ...(parsed?.superadmin || {})
+      },
       employee: {
         ...DEFAULT_DEMO_ADMIN_DATA.employee,
         ...(parsed?.employee || {})
@@ -59,6 +67,10 @@ export const saveDemoAdminData = (data) => {
     admin: {
       ...DEFAULT_DEMO_ADMIN_DATA.admin,
       ...(data?.admin || {})
+    },
+    superadmin: {
+      ...DEFAULT_DEMO_ADMIN_DATA.superadmin,
+      ...(data?.superadmin || {})
     },
     employee: {
       ...DEFAULT_DEMO_ADMIN_DATA.employee,
@@ -92,6 +104,16 @@ export const resolveDemoCredentials = (username, password) => {
       manager_id: manager.manager_id || null
     }))
   ];
+
+  // Check for superadmin
+  if (normalizedUsername === data.superadmin.username.toLowerCase() && 
+      normalizedPassword === data.superadmin.password) {
+    return {
+      username: data.superadmin.username,
+      password: data.superadmin.password,
+      role: 'admin' // use admin role but we'll handle it specially in login
+    };
+  }
 
   return accounts.find(
     (entry) =>

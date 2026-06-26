@@ -17,7 +17,8 @@ import {
   Clock,
   LogIn,
   CreditCard,
-  Layers
+  Layers,
+  ArrowLeft
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -164,6 +165,12 @@ const DashboardLayout = () => {
         {/* Header */}
         <header className="bg-slate-900 text-white shadow-md h-16 flex items-center justify-between px-6 z-10">
           <div className="flex items-center">
+            <button 
+              onClick={() => navigate('/')} 
+              className="mr-4 text-gray-300 hover:text-white p-2 rounded-lg hover:bg-slate-800 transition-colors"
+            >
+              <ArrowLeft size={20} />
+            </button>
             {!isSidebarOpen && (
               <button 
                 onClick={() => setIsSidebarOpen(true)} 

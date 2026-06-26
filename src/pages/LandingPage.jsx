@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserCog, Users, ArrowRight, ShieldCheck, Gamepad2 } from 'lucide-react';
+import { UserCog, Users, ArrowRight, ShieldCheck, Gamepad2, ShieldAlert } from 'lucide-react';
 
 const LandingPage = () => {
   const navigate = useNavigate();
@@ -98,7 +98,7 @@ const LandingPage = () => {
       {/* Footer */}
       <footer className="relative z-10 py-6 text-center">
         <p className="text-slate-600 text-sm">
-          &copy; {new Date().getFullYear()} ArcadeOS Inc. All rights reserved. • <span className="hover:text-slate-400 cursor-pointer transition-colors">System Status: Operational</span>
+          &copy; {new Date().getFullYear()} ArcadeOS Inc. All rights reserved. • <span className="hover:text-slate-400 cursor-pointer transition-colors">System Status: Operational</span> • <button onClick={() => navigate('/login?role=superadmin')} className="text-slate-500 hover:text-slate-300 transition-colors">Developer Tools</button>
         </p>
       </footer>
     </div>

@@ -107,8 +107,9 @@ export const apiRequest = async (path, options = {}) => {
   return payload;
 };
 
-export const loginRequest = (username, password) =>
-  apiRequest('/token', {
+export const loginRequest = (username, password) => {
+  console.log('🔐 loginRequest called with:', { username, password });
+  return apiRequest('/token', {
     method: 'POST',
     form: true,
     headers: {
@@ -119,6 +120,7 @@ export const loginRequest = (username, password) =>
       password
     }
   });
+};
 
 const compactPayload = (payload = {}) =>
   Object.fromEntries(
@@ -499,4 +501,276 @@ export const getAnalyticsLogsRequest = (token, params) =>
     token
   });
 
+
+// ==================== NEW ARCADE MANAGEMENT ENDPOINTS ====================
+
+export const getArcadeDetailsRequest = (token, arcadeId) =>
+  apiRequest(`/admin/arcade/${encodeURIComponent(arcadeId)}`, {
+    token
+  });
+
+export const getAllArcadesRequest = (token) =>
+  apiRequest('/admin/arcades', {
+    token
+  });
+
+export const updateArcadeDetailsRequest = (token, arcadeId, data) =>
+  apiRequest(`/admin/arcade/${encodeURIComponent(arcadeId)}`, {
+    method: 'PUT',
+    token,
+    data: compactPayload(data)
+  });
+
+export const deleteArcadeRequest = (token, arcadeId) =>
+  apiRequest(`/admin/arcade/${encodeURIComponent(arcadeId)}`, {
+    method: 'DELETE',
+    token
+  });
+
+export const getStaffMembersRequest = (token, arcadeId) =>
+  apiRequest(`/manager/staff${toQueryString({ arcade_id: arcadeId })}`, {
+    token
+  });
+
+export const createStaffMemberRequest = (token, data) =>
+  apiRequest('/manager/staff', {
+    method: 'POST',
+    token,
+    data: compactPayload(data)
+  });
+
+export const updateStaffMemberRequest = (token, staffId, data) =>
+  apiRequest(`/manager/staff/${encodeURIComponent(staffId)}`, {
+    method: 'PUT',
+    token,
+    data: compactPayload(data)
+  });
+
+export const deleteStaffMemberRequest = (token, staffId) =>
+  apiRequest(`/manager/staff/${encodeURIComponent(staffId)}`, {
+    method: 'DELETE',
+    token
+  });
+
+export const getSystemStatusRequest = (token) =>
+  apiRequest('/admin/system-status', {
+    token
+  });
+
+export const getDatabaseBackupRequest = (token) =>
+  apiRequest('/admin/backup', {
+    token
+  });
+
+export const restoreDatabaseRequest = (token, file) => {
+  const formData = new FormData();
+  formData.append('backup_file', file);
+  return apiRequest('/admin/restore', {
+    method: 'POST',
+    token,
+    form: true,
+    data: formData
+  });
+};
+
+export const getTokenStorageRequest = (token) =>
+  apiRequest('/manager/token-storage', {
+    token
+  });
+
+export const updateTokenStorageRequest = (token, data) =>
+  apiRequest('/manager/token-storage', {
+    method: 'PUT',
+    token,
+    data: compactPayload(data)
+  });
+
+export const getLowBalanceAlertRequest = (token, threshold = 100) =>
+  apiRequest(`/manager/low-balance-alerts${toQueryString({ threshold })}`, {
+    token
+  });
+
+export const blockCardRequest = (token, cardId, reason = 'Fraud detected') =>
+  apiRequest(`/manager/cards/${encodeURIComponent(cardId)}/block`, {
+    method: 'POST',
+    token,
+    data: { reason }
+  });
+
+export const unblockCardRequest = (token, cardId) =>
+  apiRequest(`/manager/cards/${encodeURIComponent(cardId)}/unblock`, {
+    method: 'POST',
+    token
+  });
+
+export const getCardTransactionHistoryRequest = (token, cardId, limit = 50) =>
+  apiRequest(`/manager/cards/${encodeURIComponent(cardId)}/history${toQueryString({ limit })}`, {
+    token
+  });
+
+export const generateDailyReportRequest = (token, date) =>
+  apiRequest(`/analytics/reports/daily${toQueryString({ date })}`, {
+    token
+  });
+
+export const generateWeeklyReportRequest = (token, startDate, endDate) =>
+  apiRequest(`/analytics/reports/weekly${toQueryString({ start_date: startDate, end_date: endDate })}`, {
+    token
+  });
+
+export const generateMonthlyReportRequest = (token, year, month) =>
+  apiRequest(`/analytics/reports/monthly${toQueryString({ year, month })}`, {
+    token
+  });
+
+export const exportDataRequest = (token, format = 'csv') =>
+  apiRequest(`/analytics/export${toQueryString({ format })}`, {
+    token
+  });
+
+export const updateAdminProfileRequest = (token, data) =>
+  apiRequest('/admin/profile', {
+    method: 'PUT',
+    token,
+    data: compactPayload(data)
+  });
+
+export const changeAdminPasswordRequest = (token, currentPassword, newPassword) =>
+  apiRequest('/admin/change-password', {
+    method: 'POST',
+    token,
+    data: {
+      current_password: currentPassword,
+      new_password: newPassword
+    }
+  });
+
+export const getActivityLogsRequest = (token, params = {}) =>
+  apiRequest(`/admin/activity-logs${toQueryString(compactPayload(params))}`, {
+    token
+  });
+
+export const clearActivityLogsRequest = (token, olderThanDays = 30) =>
+  apiRequest(`/admin/activity-logs/clear${toQueryString({ older_than_days: olderThanDays })}`, {
+    method: 'DELETE',
+    token
+  });
+
+export const pingMachineRequest = (token, machineId) =>
+  apiRequest(`/manager/machines/${encodeURIComponent(machineId)}/ping`, {
+    method: 'POST',
+    token
+  });
+
+export const resetMachineRequest = (token, machineId) =>
+  apiRequest(`/manager/machines/${encodeURIComponent(machineId)}/reset`, {
+    method: 'POST',
+    token
+  });
+
+export const getMachineUsageStatsRequest = (token, machineId, period = 'day') =>
+  apiRequest(`/manager/machines/${encodeURIComponent(machineId)}/usage${toQueryString({ period })}`, {
+    token
+  });
+
+// ============== SUPER ADMIN & ADMIN OPERATIONS ==============
+
+export const updatePasswordWithOldRequest = (token, oldPassword, newPassword) =>
+  apiRequest(`/admin/update-password-with-old${toQueryString({ old_password: oldPassword, new_password: newPassword })}`, {
+    method: 'POST',
+    token
+  });
+
+export const getSecretQuestionRequest = async (username) => {
+  try {
+    const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+    const response = await fetch(`${API_BASE_URL}/admin/forgot-password/get-secret-question/${encodeURIComponent(username)}`, {
+      method: 'GET'
+    });
+    
+    if (!response.ok) {
+      throw new Error('Failed to fetch secret question');
+    }
+    
+    // Try to read as text first (for plain string responses)
+    const text = await response.text();
+    try {
+      // If it's JSON, parse it
+      const json = JSON.parse(text);
+      // If json is a string, return it, else check for common fields
+      if (typeof json === 'string') return json;
+      if (json.secret_question) return json.secret_question;
+      if (json.question) return json.question;
+      return text;
+    } catch {
+      // If not JSON, return as plain text
+      return text;
+    }
+  } catch (err) {
+    console.error('Error in getSecretQuestionRequest:', err);
+    throw err;
+  }
+};
+
+export const verifyRecoveryKeyRequest = (username, recoveryKey, newPassword) =>
+  apiRequest('/forgot-password/verify-recovery-key', {
+    method: 'POST',
+    data: {
+      username,
+      recovery_key: recoveryKey,
+      new_password: newPassword
+    }
+  });
+
+
+
+export const generateRecoveryKeyRequest = (token, adminUsername, recoveryKeys) =>
+  apiRequest('/super-admin/generate-recovery-key', {
+    method: 'POST',
+    token,
+    data: {
+      admin_username: adminUsername,
+      recovery_keys: recoveryKeys
+    }
+  });
+
+export const createAdminRequest = (token, username, password, phoneNumber) =>
+  apiRequest('/super-admin/create-admin', {
+    method: 'POST',
+    token,
+    data: {
+      username,
+      password,
+      phone_number: phoneNumber
+    }
+  });
+
+export const viewAdminRecoveryKeyRequest = (token, adminUsername) =>
+  apiRequest(`/super-admin/view-key/${encodeURIComponent(adminUsername)}`, {
+    token
+  });
+
+export const superAdminChangePasswordRequest = (token, oldPassword, newPassword) =>
+  apiRequest('/super-admin/change-password', {
+    method: 'POST',
+    token,
+    data: {
+      old_password: oldPassword,
+      new_password: newPassword
+    }
+  });
+
+export const patchManagerMachineRequest = (token, machineId, { status, cost }) =>
+  apiRequest(`/manager/${encodeURIComponent(machineId)}${toQueryString(compactPayload({ status, cost }))}`, {
+    method: 'PATCH',
+    token
+  });
+
+export const deleteAdminMachineRequest = (token, machineId) =>
+  apiRequest(`/admin/${encodeURIComponent(machineId)}`, {
+    method: 'DELETE',
+    token
+  });
+
 export { API_BASE_URL };
+

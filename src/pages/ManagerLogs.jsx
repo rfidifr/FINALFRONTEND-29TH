@@ -152,7 +152,7 @@ const ManagerLogs = () => {
       normalizedMessage.includes('login failed');
 
     const matchesView =
-      (view === 'MIXED' && !isLoginLog) ||
+      (view === 'MIXED') ||
       (view === 'LOGIN' && isLoginLog) ||
       (view === 'RECHARGE' && (
         normalizedMessage.includes('recharge') ||
@@ -404,10 +404,7 @@ const ManagerLogs = () => {
                     <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Card UID</th>
                     <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Amount</th>
                     <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Tokens Issued</th>
-                    <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Machine</th>
-                    <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Arcade</th>
                     <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Payment</th>
-                    <th className="px-4 py-3 font-semibold text-gray-500 uppercase">Reference</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -415,14 +412,11 @@ const ManagerLogs = () => {
                     <tr key={entry.id ?? `${entry.card_id}-${getEntryTime(entry)}-${index}`} className="hover:bg-gray-50">
                       <td className="px-4 py-3 font-mono text-gray-600">{formatTimestamp(getEntryTime(entry))}</td>
                       <td className="px-4 py-3 font-mono text-gray-900">{entry.card_id || entry.cardId || '-'}</td>
-                      <td className="px-4 py-3 text-gray-700">â‚¹{getRechargeAmountValue(entry)}</td>
+                      <td className="px-4 py-3 text-gray-700">₹{getRechargeAmountValue(entry)}</td>
                       <td className="px-4 py-3 text-gray-700">{getTokensIssuedValue(entry)}</td>
-                      <td className="px-4 py-3 text-gray-700">{getMachineValue(entry)}</td>
-                      <td className="px-4 py-3 text-gray-700">{entry.arcade_id || entry.arcadeId || '-'}</td>
                       <td className="px-4 py-3">
                         <span className="px-2 py-1 bg-gray-100 rounded text-xs font-medium">{entry.payment_type || entry.paymentMethod || 'CASH'}</span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-gray-500">{entry.payment_ref || entry.paymentRef || '-'}</td>
                     </tr>
                   ))}
                 </tbody>

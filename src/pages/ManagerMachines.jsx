@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { heartbeatRequest } from '../lib/api';
 
 const ManagerMachines = () => {
-  const { machines, updateMachine, deleteMachine, createManagedMachine, updateManagedMachineStatus, syncMachineDetails, user } = useApp();
+  const { machines, updateMachine, deleteMachine, createManagedMachine, updateManagedMachineStatus, syncMachineDetails, user, patchManagedMachine, deleteManagedMachine } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState('create'); // 'create' or 'edit'
@@ -53,25 +53,41 @@ const ManagerMachines = () => {
 
   const getStatusColor = (status) => {
     switch (status) {
+      case 'ONLINE':
       case 'ACTIVE': return 'bg-green-900/50 text-green-400 border-green-900';
-      case 'BUSY': return 'bg-blue-900/50 text-blue-400 border-blue-900';
-      case 'MAINTENANCE': return 'bg-amber-900/50 text-amber-400 border-amber-900';
+      case 'BUSY':
+      case 'busy': return 'bg-blue-900/50 text-blue-400 border-blue-900';
+      case 'OFFLINE':
+      case 'MAINTENANCE':
+      case 'Maintenance': return 'bg-amber-900/50 text-amber-400 border-amber-900';
+      case 'EXPIRED': return 'bg-red-900/50 text-red-400 border-red-900';
+      case 'DELETED': return 'bg-gray-700/50 text-gray-400 border-gray-600';
       default: return 'bg-gray-800 text-gray-400 border-gray-700';
     }
   };
 
   const getStatusIcon = (status) => {
     switch (status) {
+      case 'ONLINE':
       case 'ACTIVE': return <Wifi size={14} className="mr-1" />;
-      case 'BUSY': return <MonitorPlay size={14} className="mr-1" />;
-      case 'MAINTENANCE': return <AlertTriangle size={14} className="mr-1" />;
+      case 'BUSY':
+      case 'busy': return <MonitorPlay size={14} className="mr-1" />;
+      case 'OFFLINE':
+      case 'MAINTENANCE':
+      case 'Maintenance': return <AlertTriangle size={14} className="mr-1" />;
+      case 'EXPIRED': return <AlertTriangle size={14} className="mr-1" />;
+      case 'DELETED': return <Trash2 size={14} className="mr-1" />;
       default: return null;
     }
   };
 
-  const handleDelete = (id) => {
+  const handleDelete = async (id) => {
     if (window.confirm(`Are you sure you want to remove machine ${id}?`)) {
-      deleteMachine(id);
+      try {
+        await deleteManagedMachine(id);
+      } catch (err) {
+        setError(err.message || 'Failed to delete machine');
+      }
     }
   };
 
@@ -109,9 +125,11 @@ const ManagerMachines = () => {
     e.preventDefault();
     if (!formData.id.trim()) return setError('Machine ID is required');
     if (!formData.name.trim()) return setError('Machine name is required');
-    if (!formData.arcadeId.trim()) return setError('Arcade ID is required');
-    if (!formData.ipAddress.trim()) return setError('IP Address is required');
-
+    
+    if (modalMode === 'create') {
+      if (!formData.arcadeId.trim()) return setError('Arcade ID is required');
+      if (!formData.ipAddress.trim()) return setError('IP Address is required');
+    }
     try {
       if (modalMode === 'create') {
         if (machines.some(m => m.id === formData.id)) {
@@ -135,7 +153,12 @@ const ManagerMachines = () => {
           remark: formData.remark.trim() || ''
         };
 
-        if (existing?.status !== formData.status) {
+        if (existing?.status !== formData.status || Number(existing?.price) !== Number(formData.price)) {
+          await patchManagedMachine(existing.id, {
+            status: formData.status,
+            cost: String(formData.price)
+          });
+        } else if (existing?.status !== formData.status) {
           await updateManagedMachineStatus({
             machineId: existing.id,
             status: formData.status,
@@ -203,27 +226,33 @@ const ManagerMachines = () => {
       </div>
 
       {/* Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <p className="text-gray-500 text-xs font-medium uppercase">Total Machines</p>
           <h3 className="text-2xl font-bold text-gray-900 mt-1">{machines.length}</h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-gray-500 text-xs font-medium uppercase">Active</p>
+          <p className="text-gray-500 text-xs font-medium uppercase">Online</p>
           <h3 className="text-2xl font-bold text-green-600 mt-1">
-            {machines.filter(m => m.status === 'ACTIVE' || m.status === 'BUSY').length}
+            {machines.filter(m => m.status === 'ONLINE' || m.status === 'ACTIVE').length}
           </h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
           <p className="text-gray-500 text-xs font-medium uppercase">Busy</p>
           <h3 className="text-2xl font-bold text-blue-600 mt-1">
-            {machines.filter(m => m.status === 'BUSY').length}
+            {machines.filter(m => m.status === 'BUSY' || m.status === 'busy').length}
           </h3>
         </div>
         <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-gray-500 text-xs font-medium uppercase">Maintenance</p>
+          <p className="text-gray-500 text-xs font-medium uppercase">Offline</p>
           <h3 className="text-2xl font-bold text-amber-600 mt-1">
-            {machines.filter(m => m.status === 'MAINTENANCE').length}
+            {machines.filter(m => m.status === 'OFFLINE' || m.status === 'MAINTENANCE' || m.status === 'Maintenance').length}
+          </h3>
+        </div>
+        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+          <p className="text-gray-500 text-xs font-medium uppercase">Expired</p>
+          <h3 className="text-2xl font-bold text-red-600 mt-1">
+            {machines.filter(m => m.status === 'EXPIRED').length}
           </h3>
         </div>
       </div>
@@ -399,13 +428,16 @@ const ManagerMachines = () => {
                     onChange={(e) => setFormData({...formData, status: e.target.value})}
                   >
                     <option value="ACTIVE">Active</option>
-                    <option value="BUSY">Busy</option>
-                    <option value="MAINTENANCE">Maintenance</option>
+                    <option value="busy">Busy</option>
+                    <option value="Maintenance">Maintenance</option>
+                    <option value="EXPIRED">Expired</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {/* Only show Arcade ID and IP Address in create mode */}
+              {modalMode === 'create' && (
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Arcade ID</label>
                     <input 
@@ -427,6 +459,7 @@ const ManagerMachines = () => {
                     />
                   </div>
                 </div>
+              )}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Price (Tokens)</label>
                   <input 

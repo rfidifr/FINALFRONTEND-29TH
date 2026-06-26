@@ -27,6 +27,11 @@ const ManagerDashboardHome = () => {
   const navigate = useNavigate();
   const [period, setPeriod] = React.useState('day');
 
+  // Call updateAnalytics on mount
+  React.useEffect(() => {
+    updateAnalytics('day');
+  }, [updateAnalytics]);
+
   const handlePeriodChange = (e) => {
     const newPeriod = e.target.value;
     setPeriod(newPeriod);
@@ -36,7 +41,7 @@ const ManagerDashboardHome = () => {
   const totalCards = dashboardSummary?.total_cards ?? inventory.length;
   const activeMachines = dashboardSummary?.active_machines ?? machines.filter((m) => m.status === 'ACTIVE' || m.status === 'BUSY').length;
   const totalMachines = dashboardSummary?.total_machines ?? machines.length;
-  const totalRevenue = dashboardSummary?.total_revenue ?? machines.reduce((sum, m) => sum + (m.revenueToday || 0), 0);
+  const totalRevenue = dashboardSummary?.total_revenue ?? dashboardSummary?.today_revenue ?? machines.reduce((sum, m) => sum + (m.revenueToday || 0), 0);
 
   const chartData = revenueTrends.length > 0 ? revenueTrends : [
     { name: '10 AM', value: 4000 },
