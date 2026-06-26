@@ -150,3 +150,4 @@ src/
 - Authentication is mock/demo-based and handled in the client.
 - Reports can be exported as CSV or PDF from the employee dashboard.
 
+"# rfidfrontend-26th-june" 
