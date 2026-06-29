@@ -354,46 +354,46 @@ export const viewArcadesRequest = (token) =>
     token
   });
 
-export const updateArcadeRequest = (token, payload) => {
-  const normalizedPayload = compactPayload({
-    ...payload,
-    name: payload?.name,
-    location: payload?.location,
-    arcade_name: payload?.name,
-    arcade_location: payload?.location
-  });
+export const updateArcadeRequest = async (token, payload) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
   const arcadeId = payload?.arcade_id;
-
-  return tryRequestVariants([
-    () => apiRequest(`/admin/update-arcade${toQueryString({ arcade_id: arcadeId })}`, {
-      method: 'PUT',
-      token,
-      data: normalizedPayload
-    }),
-    () => apiRequest(`/admin/update-arcade/${encodeURIComponent(arcadeId || '')}`, {
-      method: 'PUT',
-      token,
-      data: normalizedPayload
-    }),
-    () => apiRequest(`/admin/update-arcade${toQueryString({ arcade_id: arcadeId })}`, {
-      method: 'PUT',
-      token,
-      form: true,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      data: normalizedPayload
-    }),
-    () => apiRequest(`/admin/update-arcade/${encodeURIComponent(arcadeId || '')}`, {
-      method: 'PUT',
-      token,
-      form: true,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      data: normalizedPayload
-    })
-  ]);
+  const params = compactPayload({
+    arcade_id: arcadeId,
+    name: payload?.name,
+    location: payload?.location
+  });
+  
+  const response = await fetch(`${API_BASE_URL}/admin/update-arcade/${encodeURIComponent(arcadeId)}${toQueryString({ name: payload?.name, location: payload?.location })}`, {
+    method: 'PUT',
+    headers: buildHeaders(token)
+  });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 };
 
 export const deleteManagerRequest = (token, payload) =>
@@ -454,15 +454,73 @@ export const getAllMachinesRequest = (token, period = 'today') =>
     token
   });
 
-export const getPunchHistoryRequest = (token, params) =>
-  apiRequest(`/analytics/punch-history${toQueryString(params)}`, {
-    token
+export const getPunchHistoryRequest = async (token, params) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/analytics/punch-history${toQueryString(params)}`, {
+    headers: buildHeaders(token)
   });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
-export const getRechargeHistoryRequest = (token, params) =>
-  apiRequest(`/analytics/recharge-history${toQueryString(params)}`, {
-    token
+export const getRechargeHistoryRequest = async (token, params) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/analytics/recharge-history${toQueryString(params)}`, {
+    headers: buildHeaders(token)
   });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
 export const getCardStatusRequest = (token, cardId) =>
   apiRequest(`/ops/card-status/${encodeURIComponent(cardId)}`, {
@@ -487,20 +545,111 @@ export const getHomeRequest = () =>
 export const getHealthRequest = () =>
   apiRequest('/health', {});
 
-export const getDashboardSummaryRequest = (token, params) =>
-  apiRequest(`/analytics/dashboard-summary${toQueryString(params)}`, {
-    token
+export const getDashboardSummaryRequest = async (token, params) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/analytics/dashboard-summary${toQueryString(params)}`, {
+    headers: buildHeaders(token)
   });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  // Try to read as text first (for plain string responses)
+  const text = await response.text();
+  try {
+    // If it's JSON, parse it
+    const json = JSON.parse(text);
+    return json;
+  } catch {
+    // If not JSON, return as is (or an empty object if just a string)
+    return text;
+  }
+};
 
-export const getRevenueTrendsRequest = (token, params) =>
-  apiRequest(`/analytics/revenue-trends${toQueryString(params)}`, {
-    token
+export const getRevenueTrendsRequest = async (token, params) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/analytics/revenue-trends${toQueryString(params)}`, {
+    headers: buildHeaders(token)
   });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
-export const getAnalyticsLogsRequest = (token, params) =>
-  apiRequest(`/analytics/logs${toQueryString(params)}`, {
-    token
+export const getAnalyticsLogsRequest = async (token, params) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/analytics/logs${toQueryString(params)}`, {
+    headers: buildHeaders(token)
   });
+  
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+  
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
 
 // ==================== NEW ARCADE MANAGEMENT ENDPOINTS ====================
@@ -676,11 +825,40 @@ export const getMachineUsageStatsRequest = (token, machineId, period = 'day') =>
 
 // ============== SUPER ADMIN & ADMIN OPERATIONS ==============
 
-export const updatePasswordWithOldRequest = (token, oldPassword, newPassword) =>
-  apiRequest(`/admin/update-password-with-old${toQueryString({ old_password: oldPassword, new_password: newPassword })}`, {
+export const updatePasswordWithOldRequest = async (token, oldPassword, newPassword) => {
+  const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+  const response = await fetch(`${API_BASE_URL}/admin/update-password-with-old${toQueryString({ old_password: oldPassword, new_password: newPassword })}`, {
     method: 'POST',
-    token
+    headers: buildHeaders(token)
   });
+
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    const detail = payload?.detail;
+    const baseMessage = Array.isArray(detail)
+      ? detail.map((item) => item?.msg).filter(Boolean).join(', ')
+      : detail || payload?.message || `Request failed with status ${response.status}`;
+    const isAuthFailure =
+      response.status === 401 ||
+      String(baseMessage || '').toLowerCase().includes('could not validate credentials');
+    const message = response.status >= 500
+      ? `${baseMessage}. Backend error. Please check backend/database logs.`
+      : isAuthFailure
+        ? 'Your login session expired or is invalid. Please log out and sign in again.'
+        : baseMessage;
+    const error = new Error(message);
+    error.status = response.status;
+    error.isAuthFailure = isAuthFailure;
+    throw error;
+  }
+
+  const text = await response.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
 
 export const getSecretQuestionRequest = async (username) => {
   try {

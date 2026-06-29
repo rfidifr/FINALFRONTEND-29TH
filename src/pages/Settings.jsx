@@ -8,7 +8,7 @@ import {
   getManagerDetailsRequest,
   setDiscountRequest,
   setSecretQuestionRequest,
-  updateAdminPasswordRequest,
+  updatePasswordWithOldRequest,
   updateAdminUsernameRequest,
   updateArcadeRequest,
   updateManagerRequest,
@@ -655,7 +655,10 @@ const Settings = () => {
               </div>
               <button
                 onClick={() => runAdminAction({
-                  request: () => updateAdminPasswordRequest(token, buildPasswordUpdatePayload()),
+                  request: () => {
+                    const payload = buildPasswordUpdatePayload();
+                    return updatePasswordWithOldRequest(token, payload.old_password, payload.new_password);
+                  },
                   demoRequest: updateDemoPasswordAction,
                   fallbackMessage: 'Unable to update admin password',
                   successMessage: 'Admin password updated successfully',

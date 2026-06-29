@@ -1,7 +1,53 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Download, Calendar, FileText, AlertTriangle, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { getPunchHistoryRequest, getRechargeHistoryRequest } from '../lib/api';
 import { jsPDF } from 'jspdf';
+
+const getEntryTimestamp = (entry) =>
+  entry?.timestamp || entry?.created_at || entry?.createdAt || 
+  entry?.updated_at || entry?.updatedAt || entry?.time || entry?.date ||
+  entry?.login_at || entry?.loginAt || entry?.login_time || 
+  entry?.punched_at || entry?.punchedAt || entry?.recharged_at || 
+  entry?.rechargedAt || entry?.issue_date || entry?.issued_at || 
+  entry?.issuedAt || null;
+
+const parseEntryTimestamp = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') {
+    const normalizedValue = value < 1000000000000 ? value * 1000 : value;
+    const date = new Date(normalizedValue);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const trimmedValue = String(value).trim();
+  if (!trimmedValue) return null;
+  if (/^\d+$/.test(trimmedValue)) return parseEntryTimestamp(Number(trimmedValue));
+  const date = new Date(trimmedValue);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const sortNewestFirst = (entries) =>
+  [...entries].sort((a, b) => {
+    const aTime = parseEntryTimestamp(getEntryTimestamp(a))?.getTime() ?? 0;
+    const bTime = parseEntryTimestamp(getEntryTimestamp(b))?.getTime() ?? 0;
+    return bTime - aTime;
+  });
+
+const formatTimestamp = (val) => {
+  const d = parseEntryTimestamp(val);
+  if (!d) return val ? String(val) : '-';
+
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
+};
 
 const ExportReports = () => {
   const { inventory, transactions, logs, user } = useApp();
@@ -11,38 +57,70 @@ const ExportReports = () => {
   const [error, setError] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [rechargeHistory, setRechargeHistory] = useState([]);
+  const [punchHistory, setPunchHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   const isManager = user?.role === 'employee';
 
   // Reset report type if manager somehow has login selected
-  React.useEffect(() => {
+  useEffect(() => {
     if (isManager && reportType === 'login') {
       setReportType('mixed');
     }
   }, [isManager, reportType]);
 
-  const getEntryTimestamp = (entry) =>
-    entry?.timestamp || entry?.created_at || entry?.createdAt || 
-    entry?.updated_at || entry?.updatedAt || entry?.time || entry?.date ||
-    entry?.login_at || entry?.loginAt || entry?.login_time || 
-    entry?.punched_at || entry?.punchedAt || entry?.recharged_at || 
-    entry?.rechargedAt || entry?.issue_date || entry?.issued_at || 
-    entry?.issuedAt || null;
+  // Load detailed history for recharge/punch reports
+  useEffect(() => {
+    const loadHistory = async () => {
+      if (!user?.token) return;
+      
+      setLoadingHistory(true);
+      try {
+        if (reportType === 'recharge') {
+          const result = await getRechargeHistoryRequest(user?.token, {
+            arcade_id: user?.arcadeId || undefined,
+            limit: 1000
+          });
+          const entries = Array.isArray(result)
+            ? result
+            : Array.isArray(result?.history)
+              ? result.history
+              : Array.isArray(result?.data)
+                ? result.data
+                : Array.isArray(result?.recharge_history)
+                  ? result.recharge_history
+                  : Array.isArray(result?.recharges)
+                    ? result.recharges
+                    : [];
+          setRechargeHistory(entries);
+        } else if (reportType === 'punch') {
+          const result = await getPunchHistoryRequest(user?.token, {
+            arcade_id: user?.arcadeId || undefined,
+            limit: 1000
+          });
+          const entries = Array.isArray(result)
+            ? result
+            : Array.isArray(result?.history)
+              ? result.history
+              : Array.isArray(result?.data)
+                ? result.data
+                : Array.isArray(result?.punch_history)
+                  ? result.punch_history
+                  : Array.isArray(result?.punches)
+                    ? result.punches
+                    : [];
+          setPunchHistory(entries);
+        }
+      } catch (error) {
+        console.error('Failed to load history for export', error);
+      } finally {
+        setLoadingHistory(false);
+      }
+    };
 
-  const parseEntryTimestamp = (value) => {
-    if (!value) return null;
-    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-    if (typeof value === 'number') {
-      const normalizedValue = value < 1000000000000 ? value * 1000 : value;
-      const date = new Date(normalizedValue);
-      return Number.isNaN(date.getTime()) ? null : date;
-    }
-    const trimmedValue = String(value).trim();
-    if (!trimmedValue) return null;
-    if (/^\d+$/.test(trimmedValue)) return parseEntryTimestamp(Number(trimmedValue));
-    const date = new Date(trimmedValue);
-    return Number.isNaN(date.getTime()) ? null : date;
-  };
+    loadHistory();
+  }, [reportType, user?.token, user?.arcadeId]);
 
   const filterByDateRange = (data) => {
     if (!startDate && !endDate) return data;
@@ -57,54 +135,59 @@ const ExportReports = () => {
     });
   };
 
+  const getRechargeAmountValue = (entry) => entry.amount || entry.recharge_amount || entry.paid_amount || 0;
+  const getTokensIssuedValue = (entry) => entry.tokens_issued || entry.token_balance || entry.credited_tokens || entry.final_balance || entry.balance_added || '-';
+  const getMachineValue = (entry) => entry.machine_id || entry.machineId || entry.machine_name || entry.machineName || '-';
+  const getPunchTokenValue = (entry) => entry.cost_per_play || entry.cost_at_time || entry.token_cost || entry.amount || entry.cost || '0';
+
   const reportConfig = useMemo(() => ({
-    transactions: {
-      label: 'Transaction History',
-      filename: 'transactions',
-      getData: () => filterByDateRange(transactions)
-    },
     inventory: {
       label: 'Card Inventory Status',
       filename: 'inventory',
       getData: () => inventory
     },
-    revenue: {
-      label: 'Revenue Summary',
-      filename: 'revenue',
-      getData: () => filterByDateRange(transactions.filter((tx) => tx.type === 'CREDIT'))
-    },
     mixed: {
       label: 'Audit: Mixed Logs',
       filename: 'mixed-logs',
-      getData: () => filterByDateRange(logs.filter((log) => {
+      getData: () => sortNewestFirst(filterByDateRange(logs.filter((log) => {
         if (!isManager) return true;
         const msg = String(log.message || '').toLowerCase();
         return !(msg.includes('login') || msg.includes('logged in') || msg.includes('login failed') || msg.includes('logged out'));
-      }))
+      })))
     },
     login: {
       label: 'Audit: System Logins',
       filename: 'login-logs',
-      getData: () => filterByDateRange(logs.filter((log) => {
+      getData: () => sortNewestFirst(filterByDateRange(logs.filter((log) => {
         const msg = String(log.message || '').toLowerCase();
         return msg.includes('login') || msg.includes('logged in') || msg.includes('login failed');
-      }))
+      })))
     },
     recharge: {
       label: 'Audit: Recharge History',
       filename: 'recharge-logs',
-      getData: () => filterByDateRange(logs.filter((log) => {
-        const msg = String(log.message || '').toLowerCase();
-        return msg.includes('recharge') || msg.includes('card registered') || 
-               msg.includes('bulk recharge') || msg.includes('staff recharge');
-      }))
+      getData: () => sortNewestFirst(filterByDateRange(rechargeHistory)),
+      normalizeRow: (entry) => ({
+        time: formatTimestamp(getEntryTimestamp(entry)),
+        card_uid: entry.card_id || entry.cardId || '-',
+        amount: getRechargeAmountValue(entry),
+        tokens_issued: getTokensIssuedValue(entry),
+        payment: entry.payment_type || entry.paymentMethod || 'CASH'
+      })
     },
     punch: {
       label: 'Audit: Punch History',
       filename: 'punch-logs',
-      getData: () => filterByDateRange(logs) // For now, filter later when we have punch logs
+      getData: () => sortNewestFirst(filterByDateRange(punchHistory)),
+      normalizeRow: (entry) => ({
+        time: formatTimestamp(getEntryTimestamp(entry)),
+        card_uid: entry.card_id || entry.cardId || '-',
+        machine: getMachineValue(entry),
+        arcade: entry.arcade_id || entry.arcadeId || '-',
+        tokens_used: getPunchTokenValue(entry)
+      })
     }
-  }), [inventory, logs, transactions, startDate, endDate]);
+  }), [inventory, logs, startDate, endDate, rechargeHistory, punchHistory, isManager]);
 
   const selectedReport = reportConfig[reportType];
 
@@ -115,15 +198,20 @@ const ExportReports = () => {
     return String(value);
   };
 
-  const normalizeRows = (rows) => rows.map((row) => {
-    const normalized = {};
-    Object.entries(row).forEach(([key, value]) => {
-      if (key !== 'id') {
-        normalized[key] = formatCellValue(value);
-      }
+  const normalizeRows = (rows) => {
+    if (selectedReport.normalizeRow) {
+      return rows.map(selectedReport.normalizeRow);
+    }
+    return rows.map((row) => {
+      const normalized = {};
+      Object.entries(row).forEach(([key, value]) => {
+        if (key !== 'id') {
+          normalized[key] = formatCellValue(value);
+        }
+      });
+      return normalized;
     });
-    return normalized;
-  });
+  };
 
   const downloadBlob = (blob, filename) => {
     const url = URL.createObjectURL(blob);
@@ -252,6 +340,7 @@ const ExportReports = () => {
                 value={reportType}
                 onChange={(e) => setReportType(e.target.value)}
               >
+                <option value="inventory">Card Inventory Status</option>
                 <option value="mixed">Audit: Mixed Logs</option>
                 {!isManager && <option value="login">Audit: System Logins</option>}
                 <option value="recharge">Audit: Recharge History</option>
@@ -314,10 +403,10 @@ const ExportReports = () => {
 
           <div className="bg-blue-50 p-6 rounded-xl border border-blue-100 flex flex-col justify-center items-center text-center">
             <div className="p-4 bg-white rounded-full shadow-sm mb-4 text-blue-600">
-              {isExporting ? <Loader2 size={32} className="animate-spin" /> : <FileText size={32} />}
+              {isExporting || loadingHistory ? <Loader2 size={32} className="animate-spin" /> : <FileText size={32} />}
             </div>
             <h4 className="font-semibold text-blue-900">
-              {isExporting ? 'Generating...' : 'Ready to Export'}
+              {isExporting ? 'Generating...' : loadingHistory ? 'Loading data...' : 'Ready to Export'}
             </h4>
             <p className="text-sm text-blue-700 mt-2 mb-6">
               This will generate a detailed <strong>{format}</strong> report of <strong>{selectedReport.label}</strong> for the selected period.
@@ -331,12 +420,12 @@ const ExportReports = () => {
             )}
 
             <button 
-              disabled={isExporting}
+              disabled={isExporting || loadingHistory}
               onClick={handleExport}
               className="px-6 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors flex items-center space-x-2 w-full justify-center"
             >
-              {isExporting ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />}
-              <span>{isExporting ? 'Processing...' : 'Download Report'}</span>
+              {isExporting || loadingHistory ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />}
+              <span>{isExporting ? 'Processing...' : loadingHistory ? 'Loading data...' : 'Download Report'}</span>
             </button>
           </div>
         </div>

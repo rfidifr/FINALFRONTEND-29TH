@@ -23,7 +23,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 const ManagerDashboardHome = () => {
-  const { inventory, machines, logs, alerts, revenueTrends, dashboardSummary, updateAnalytics } = useApp();
+  const { inventory, machines, logs, alerts, revenueTrends, dashboardSummary, updateAnalytics, isBackendLoading } = useApp();
   const navigate = useNavigate();
   const [period, setPeriod] = React.useState('day');
 
@@ -41,15 +41,7 @@ const ManagerDashboardHome = () => {
   const totalMachines = dashboardSummary?.total_machines ?? machines.length;
   const totalRevenue = dashboardSummary?.total_revenue ?? dashboardSummary?.today_revenue ?? machines.reduce((sum, m) => sum + (m.revenueToday || 0), 0);
 
-  const chartData = revenueTrends.length > 0 ? revenueTrends : [
-    { name: '10 AM', value: 4000 },
-    { name: '11 AM', value: 3000 },
-    { name: '12 PM', value: 2000 },
-    { name: '1 PM', value: 2780 },
-    { name: '2 PM', value: 1890 },
-    { name: '3 PM', value: 2390 },
-    { name: '4 PM', value: 3490 }
-  ];
+  const chartData = revenueTrends;
 
   const formatRevenue = (value) => `Rs. ${Number(value || 0).toLocaleString('en-IN')}`;
 
@@ -148,25 +140,34 @@ const ManagerDashboardHome = () => {
               <option value="year">Yearly</option>
             </select>
           </div>
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
-                <defs>
-                  <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9ca3af', fontSize: 12 }} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: '#9ca3af', fontSize: 12 }} tickFormatter={(value) => formatRevenue(value)} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e5e7eb', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}
-                  itemStyle={{ color: '#4f46e5', fontWeight: 'bold' }}
-                />
-                <Area type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="h-80 w-full flex items-center justify-center">
+            {isBackendLoading ? (
+              <div className="text-gray-500 text-sm">Loading revenue trends...</div>
+            ) : chartData.length === 0 ? (
+              <div className="text-gray-500 text-sm text-center">
+                <div className="text-4xl mb-2">📊</div>
+                No revenue data available yet
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData}>
+                  <defs>
+                    <linearGradient id="colorValue" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9ca3af', fontSize: 12 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: '#9ca3af', fontSize: 12 }} tickFormatter={(value) => formatRevenue(value)} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e5e7eb', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}
+                    itemStyle={{ color: '#4f46e5', fontWeight: 'bold' }}
+                  />
+                  <Area type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
